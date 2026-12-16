@@ -30,10 +30,9 @@ namespace PCS::Render
 	// main thread. Paints the scars of a skin, into io_to when it has the right size. False: not ready yet (the game starts), ask again
 	bool Paint(const Skin::Mesh& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to, Bake::Area a_where = {}, float* o_share = nullptr);
 
-	// ENB edition, main thread, after Paint: the skin's colour and normal (as the game holds them) with the scars of a_scars, into io (a new
-	// one when their sizes change: the one drawn now is left as it is). False: not ready, or not done
-	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, ID3D11ShaderResourceView* a_colour, ID3D11ShaderResourceView* a_normal, bool a_modelSpace,
-		std::shared_ptr<Merge::Merged>& io);
+	// ENB edition, main thread, after Paint: the skin's colour and normal (as the game holds them; its specular map) with the scars of
+	// a_scars, into io (a new one when their sizes change: the one drawn now is left as it is). False: not ready, or not done
+	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, const Merge::Sources& a_s, std::shared_ptr<Merge::Merged>& io);
 
 	// about once a second the render thread queues this on the main thread (snapshot rebuilt: 3D reloads, unloads)
 	void SetRefreshTask(void (*a_task)());

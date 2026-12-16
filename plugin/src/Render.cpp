@@ -34,9 +34,10 @@ namespace PCS::Render
 			ID3D11ShaderResourceView* ours = nullptr;
 			ID3D11ShaderResourceView* own = nullptr;
 		};
-		Swap g_swap[2];
+		Swap g_swap[3];  // t0 the colour, t1 the normal, t2 a model-space body's specular map
 
 		std::atomic<std::uint64_t> g_markedDraws{ 0 }, g_allDraws{ 0 };
+		std::atomic<std::uint64_t> g_slotSeen[3]{}, g_slotOwn[3]{};  // 0.2.0: a slot swapped, and the game had the skin's own texture there
 		void (*g_refreshTask)() = nullptr;
 		std::chrono::steady_clock::time_point g_lastRefresh{};
 
@@ -110,7 +111,8 @@ namespace PCS::Render
 				why = "FAILED: no deferred context";
 			else if (!g_painter.Start(device, vs.data(), vs.size(), ps.data(), ps.size(), sl.data(), sl.size(), { g_noiseViews[0], g_noiseViews[1], g_noiseViews[2] }))
 				why = "FAILED: the painting shader";
-			else if (!g_merger.Start(device, { File("Merge_vs.cso"), File("Merge_full.cso"), File("Merge_copy.cso"), File("Merge_colour.cso"), File("Merge_msn.cso"), File("Merge_tangent.cso") }))
+			else if (!g_merger.Start(device, { File("Merge_vs.cso"), File("Merge_full.cso"), File("Merge_copy.cso"), File("Merge_colour.cso"), File("Merge_msn.cso"), File("Merge_tangent.cso"),
+						File("Merge_specular.cso"), File("Merge_fur.cso") }))
 				why = "FAILED: the merging shaders (Data\\Shaders\\PCS\\Merge_*.cso)";
 			g_d3dFailed = !g_painter.Ok();
 			logger::info("render: painter {}", why);
@@ -152,7 +154,8 @@ namespace PCS::Render
 				}
 				g_allDraws.fetch_add(1, std::memory_order_relaxed);
 				// ENB edition: no code of ours in the shader. A skin with scars is drawn with its own textures' copies, the scars in them: they
-				// go into the renderer's record of what is bound (t0 the colour, t1 the normal), which binds them before the draw. Any other
+				// go into the renderer's record of what is bound (t0 the colour, t1 the normal, t2 a model-space body's specular map; a tattoo
+				// has its colour only), which binds them before the draw. Any other
 				// draw that finds ours there gets the skin's own back: two people of one race share one texture
 				auto& state = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
 				const auto slot = [&](int a_s) -> ID3D11ShaderResourceView*& { return reinterpret_cast<ID3D11ShaderResourceView*&>(state.PSTexture[a_s]); };
@@ -161,13 +164,16 @@ namespace PCS::Render
 					if (auto snap = g_snapshot.load(std::memory_order_acquire); snap && !snap->map.empty())
 						if (auto it = snap->map.find(a_pass->geometry); it != snap->map.end() && it->second.merged)
 							merged = it->second.merged.get();
-				for (int s = 0; s < 2; ++s) {
+				for (int s = 0; s < 3; ++s) {
 					auto&      bound = slot(s);
 					auto&      sw = g_swap[s];
-					const auto ours = merged ? (s ? merged->normal.from.Get() : merged->colour.from.Get()) : nullptr;
+					const auto ours = merged ? (s == 0 ? merged->colour.from.Get() : s == 1 ? merged->normal.from.Get() : merged->specular.from.Get()) : nullptr;
 					if (ours) {
 						if (!(sw.ours && bound == sw.ours))
 							sw.own = bound;  // the skin's own, as the game set it for this draw
+						g_slotSeen[s].fetch_add(1, std::memory_order_relaxed);
+						if (sw.own == merged->source[s])
+							g_slotOwn[s].fetch_add(1, std::memory_order_relaxed);
 						if (bound != ours) {
 							bound = ours;
 							state.PSResourceModifiedBits |= 1u << s;
@@ -212,20 +218,31 @@ namespace PCS::Render
 		return true;
 	}
 
-	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, ID3D11ShaderResourceView* a_colour, ID3D11ShaderResourceView* a_normal, bool a_modelSpace,
-		std::shared_ptr<Merge::Merged>& io)
+	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, const Merge::Sources& a_s, std::shared_ptr<Merge::Merged>& io)
 	{
 		if (!Ready() || !g_merger.Ok() || !a_g || !a_scars)
 			return false;
-		UINT cw = 0, ch = 0, nw = 0, nh = 0;
-		if (!Merge::SizeOf(a_colour, cw, ch) || !Merge::SizeOf(a_normal, nw, nh))
-			return false;
-		auto to = io;
-		if (!to || to->colour.width != cw || to->colour.height != ch || to->normal.width != nw || to->normal.height != nh)
-			to = std::make_shared<Merge::Merged>();  // the one drawn now stays whole until the next snapshot
+		// the one drawn now stays whole until the next snapshot: a new one when any of its copies would be made again (other sizes, a
+		// specular map more or less, a skin made a tattoo)
+		const auto same = [&](const Merge::Copy& a_c, ID3D11ShaderResourceView* a_v, bool a_one) {
+			UINT        w = 0, h = 0;
+			DXGI_FORMAT f{};
+			float       lod = 0;
+			if (!a_v)
+				return !a_c.texture;
+			return Merge::Plan(a_v, a_s.most, a_one, w, h, f, lod) && a_c.texture && a_c.width == w && a_c.height == h && a_c.format == f;
+		};
+		const bool tattoo = a_s.kind == Merge::Kind::kOverlay;
+		auto       to = io;
+		if (!to || !same(to->colour, a_s.colour, false) || !same(to->normal, tattoo ? nullptr : a_s.normal, false) ||
+			!same(to->specular, !tattoo && a_s.modelSpace ? a_s.specular : nullptr, true))
+			to = std::make_shared<Merge::Merged>();
 		ComPtr<ID3D11CommandList> list;
-		if (!g_merger.Run(g_aside.Get(), *a_g, *a_scars, a_colour, a_normal, a_modelSpace, *to) || FAILED(g_aside->FinishCommandList(FALSE, &list)))
+		if (!g_merger.Run(g_aside.Get(), *a_g, *a_scars, a_s, *to) || FAILED(g_aside->FinishCommandList(FALSE, &list)))
 			return false;
+		to->source[0] = a_s.colour;
+		to->source[1] = tattoo ? nullptr : a_s.normal;
+		to->source[2] = !tattoo && a_s.modelSpace ? a_s.specular : nullptr;
 		{
 			std::scoped_lock l(g_lock);
 			g_due.push_back(std::move(list));
@@ -249,5 +266,14 @@ namespace PCS::Render
 	void LogStats()
 	{
 		logger::info("render: draws with marks {} of {}, skins painted {}", g_markedDraws.exchange(0), g_allDraws.exchange(0), g_painted.exchange(0));
+		// ENB edition 0.2.0: where ours went in, the game had put the skin's own texture (colour t0, normal t1, specular t2): if not, the
+		// slots are not those, and what is drawn is wrong
+		std::uint64_t seen[3], own[3];
+		for (int s = 0; s < 3; ++s) {
+			seen[s] = g_slotSeen[s].exchange(0);
+			own[s] = g_slotOwn[s].exchange(0);
+		}
+		if (seen[0])
+			logger::info("enb: textures swapped: colour {} ({} were the skin's own), normal {} ({}), specular {} ({})", seen[0], own[0], seen[1], own[1], seen[2], own[2]);
 	}
 }

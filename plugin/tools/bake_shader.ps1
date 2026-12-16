@@ -13,3 +13,6 @@ Set-Location "$root\shaders"
 & $fxc /nologo /O3 /T ps_5_0 /E colour /D MODELSPACENORMALS /I . /Fo PCS\Merge_colour.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
 & $fxc /nologo /O3 /T ps_5_0 /E normal /D MODELSPACENORMALS /I . /Fo PCS\Merge_msn.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
 & $fxc /nologo /O3 /T ps_5_0 /E normal /I . /Fo PCS\Merge_tangent.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
+# 0.2.0: a model-space body's specular map; a fur shell's colour (the coat opens along the wound)
+& $fxc /nologo /O3 /T ps_5_0 /E specular /D MODELSPACENORMALS /I . /Fo PCS\Merge_specular.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
+& $fxc /nologo /O3 /T ps_5_0 /E colour /D MODELSPACENORMALS /D DO_ALPHA_TEST /I . /Fo PCS\Merge_fur.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }

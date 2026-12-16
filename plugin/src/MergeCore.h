@@ -19,13 +19,35 @@ namespace PCS::Merge
 		ComPtr<ID3D11RenderTargetView>   to;
 		ComPtr<ID3D11ShaderResourceView> from;
 		UINT                             width = 0, height = 0;
+		DXGI_FORMAT                      format = DXGI_FORMAT_UNKNOWN;
+		std::size_t Bytes() const { return texture ? static_cast<std::size_t>(width) * height * (format == DXGI_FORMAT_R8_UNORM ? 1 : 4) * 4 / 3 : 0; }  // with its mips
 	};
 	struct Merged
 	{
-		Copy colour, normal;
+		Copy colour, normal, specular;  // 0.2.0: specular, a model-space body's (t2); a tattoo has its colour only
+		const void* source[3]{};        // what they were made from (Render.cpp checks that the game bound these where ours go)
+		std::size_t Bytes() const { return colour.Bytes() + normal.Bytes() + specular.Bytes(); }
 	};
 
-	inline bool SizeOf(ID3D11ShaderResourceView* a_view, UINT& o_w, UINT& o_h)
+	// 0.2.0: what is merged. A skin; a fur shell over one (laid out as it, its own textures: the coat opens along the wound); a tattoo
+	// over one (RaceMenu's overlays: its colour only, the ink taken out of the wound)
+	enum class Kind
+	{
+		kSkin,
+		kFur,
+		kOverlay
+	};
+	struct Sources
+	{
+		ID3D11ShaderResourceView* colour = nullptr;
+		ID3D11ShaderResourceView* normal = nullptr;
+		ID3D11ShaderResourceView* specular = nullptr;  // a model-space body's specular map, or none
+		bool                      modelSpace = false;
+		Kind                      kind = Kind::kSkin;
+		UINT                      most = 8192;  // the copies' side at most: another's are smaller (video memory), read from a mip of the skin's
+	};
+
+	inline bool DescOf(ID3D11ShaderResourceView* a_view, D3D11_TEXTURE2D_DESC& o_d)
 	{
 		if (!a_view)
 			return false;
@@ -34,11 +56,40 @@ namespace PCS::Merge
 		ComPtr<ID3D11Texture2D> t;
 		if (!r || FAILED(r.As(&t)))
 			return false;
+		t->GetDesc(&o_d);
+		return o_d.Width && o_d.Height && o_d.Width <= 8192 && o_d.Height <= 8192;
+	}
+	inline bool SizeOf(ID3D11ShaderResourceView* a_view, UINT& o_w, UINT& o_h)
+	{
 		D3D11_TEXTURE2D_DESC d{};
-		t->GetDesc(&d);
+		if (!DescOf(a_view, d))
+			return false;
 		o_w = d.Width;
 		o_h = d.Height;
-		return o_w && o_h && o_w <= 8192 && o_h <= 8192;
+		return true;
+	}
+	// the copy's size and format for a skin's texture, and the mip of the skin's to read for it
+	inline bool Plan(ID3D11ShaderResourceView* a_view, UINT a_most, bool a_oneChannel, UINT& o_w, UINT& o_h, DXGI_FORMAT& o_f, float& o_lod)
+	{
+		D3D11_TEXTURE2D_DESC d{};
+		if (!DescOf(a_view, d))
+			return false;
+		o_w = d.Width;
+		o_h = d.Height;
+		o_lod = 0;
+		while ((std::max)(o_w, o_h) > (std::max)(a_most, 64u)) {
+			o_w = (std::max)(o_w / 2, 1u);
+			o_h = (std::max)(o_h / 2, 1u);
+			o_lod += 1;
+		}
+		o_lod = (std::min)(o_lod, d.MipLevels > 1 ? static_cast<float>(d.MipLevels - 1) : 0.0f);
+		const auto srgb = [](DXGI_FORMAT f) {
+			return f == DXGI_FORMAT_BC1_UNORM_SRGB || f == DXGI_FORMAT_BC2_UNORM_SRGB || f == DXGI_FORMAT_BC3_UNORM_SRGB || f == DXGI_FORMAT_BC7_UNORM_SRGB ||
+			       f == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || f == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || f == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+		};
+		const bool one = d.Format == DXGI_FORMAT_BC4_UNORM || d.Format == DXGI_FORMAT_BC4_TYPELESS || d.Format == DXGI_FORMAT_R8_UNORM;
+		o_f = a_oneChannel && one ? DXGI_FORMAT_R8_UNORM : srgb(d.Format) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;  // as the game reads it
+		return true;
 	}
 
 	class Merger
@@ -46,7 +97,7 @@ namespace PCS::Merge
 	public:
 		struct Code
 		{
-			std::vector<char> vs, full, copy, colour, msn, tangent;
+			std::vector<char> vs, full, copy, colour, msn, tangent, specular, fur;
 		};
 		bool Start(ID3D11Device* a_device, const Code& a_c)
 		{
@@ -67,7 +118,7 @@ namespace PCS::Merge
 			const D3D11_BUFFER_DESC c{ 16, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 			const auto              ps = [&](const std::vector<char>& a_b, ComPtr<ID3D11PixelShader>& o) { return !a_b.empty() && SUCCEEDED(a_device->CreatePixelShader(a_b.data(), a_b.size(), nullptr, &o)); };
 			const auto              vs = [&](const std::vector<char>& a_b, ComPtr<ID3D11VertexShader>& o) { return !a_b.empty() && SUCCEEDED(a_device->CreateVertexShader(a_b.data(), a_b.size(), nullptr, &o)); };
-			_ok = vs(a_c.vs, _vs) && vs(a_c.full, _full) && ps(a_c.copy, _copy) && ps(a_c.colour, _colour) && ps(a_c.msn, _msn) && ps(a_c.tangent, _tangent) &&
+			_ok = vs(a_c.vs, _vs) && vs(a_c.full, _full) && ps(a_c.copy, _copy) && ps(a_c.colour, _colour) && ps(a_c.msn, _msn) && ps(a_c.tangent, _tangent) && ps(a_c.specular, _specular) && ps(a_c.fur, _fur) &&
 			      SUCCEEDED(a_device->CreateInputLayout(e, 3, a_c.vs.data(), a_c.vs.size(), &_layout)) && SUCCEEDED(a_device->CreateSamplerState(&s, &_sampler)) &&
 			      SUCCEEDED(a_device->CreateRasterizerState(&r, &_raster)) && SUCCEEDED(a_device->CreateDepthStencilState(&d, &_depth)) && SUCCEEDED(a_device->CreateBlendState(&b, &_blend)) &&
 			      SUCCEEDED(a_device->CreateBuffer(&c, nullptr, &_moved));
@@ -75,15 +126,34 @@ namespace PCS::Merge
 		}
 		bool Ok() const { return _ok; }
 
-		// the skin's colour and normal (as the game holds them) with the scars of a_scars, into io (made or remade to their sizes)
-		bool Run(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Bake::Target& a_scars, ID3D11ShaderResourceView* a_colour, ID3D11ShaderResourceView* a_normal, bool a_modelSpace,
-			Merged& io) const
+		// a skin's colour and normal (as the game holds them; and its specular map) with the scars of a_scars, into io (made or remade to
+		// their sizes)
+		bool Run(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Bake::Target& a_scars, const Sources& a_s, Merged& io) const
 		{
-			if (!_ok || !a_colour || !a_normal)
+			const bool tattoo = a_s.kind == Kind::kOverlay;
+			if (!_ok || !a_s.colour || (!tattoo && !a_s.normal))
 				return false;
-			UINT cw = 0, ch = 0, nw = 0, nh = 0;
-			if (!SizeOf(a_colour, cw, ch) || !SizeOf(a_normal, nw, nh) || !Fit(io.colour, cw, ch) || !Fit(io.normal, nw, nh))
-				return false;
+			struct One
+			{
+				Copy*                     to;
+				ID3D11ShaderResourceView* source;
+				ID3D11PixelShader*        ps;
+				UINT                      w = 0, h = 0;
+				DXGI_FORMAT               f{};
+				float                     lod = 0;
+			};
+			std::vector<One> all{ { &io.colour, a_s.colour, a_s.kind == Kind::kFur ? _fur.Get() : _colour.Get() } };
+			if (!tattoo)
+				all.push_back({ &io.normal, a_s.normal, a_s.modelSpace ? _msn.Get() : _tangent.Get() });
+			else
+				io.normal = {};
+			if (!tattoo && a_s.modelSpace && a_s.specular)
+				all.push_back({ &io.specular, a_s.specular, _specular.Get() });
+			else
+				io.specular = {};
+			for (auto& o : all)
+				if (!Plan(o.source, a_s.most, o.to == &io.specular, o.w, o.h, o.f, o.lod) || !Fit(*o.to, o.w, o.h, o.f))
+					return false;
 			a_ctx->OMSetBlendState(_blend.Get(), nullptr, 0xFFFFFFFF);
 			a_ctx->OMSetDepthStencilState(_depth.Get(), 0);
 			a_ctx->RSSetState(_raster.Get());
@@ -98,25 +168,27 @@ namespace PCS::Merge
 			a_ctx->VSSetConstantBuffers(0, 1, _moved.GetAddressOf());
 			a_ctx->PSSetConstantBuffers(0, 1, _moved.GetAddressOf());
 			a_ctx->PSSetSamplers(0, 1, _sampler.GetAddressOf());
-			ID3D11ShaderResourceView* scars[3]{ a_scars.from[0].Get(), a_scars.from[1].Get(), a_scars.from[2].Get() };
-			const bool                done = Pass(a_ctx, a_g, io.colour, a_colour, a_colour, a_normal, scars, _colour.Get()) &&
-			                  Pass(a_ctx, a_g, io.normal, a_normal, a_colour, a_normal, scars, a_modelSpace ? _msn.Get() : _tangent.Get());
+			// a tattoo gets the first alone, as in Community Shaders: no form, the ink only taken out of the wound
+			ID3D11ShaderResourceView* scars[3]{ a_scars.from[0].Get(), tattoo ? nullptr : a_scars.from[1].Get(), tattoo ? nullptr : a_scars.from[2].Get() };
+			ID3D11ShaderResourceView* skin[3]{ a_s.colour, a_s.normal ? a_s.normal : a_s.colour, a_s.specular ? a_s.specular : a_s.colour };
+			bool                      done = true;
+			for (auto& o : all)
+				done = done && Pass(a_ctx, a_g, *o.to, o.source, skin, scars, o.ps, o.lod);
 			ID3D11ShaderResourceView* none[3]{};
-			a_ctx->PSSetShaderResources(0, 2, none);
+			a_ctx->PSSetShaderResources(0, 3, none);
 			a_ctx->PSSetShaderResources(122, 3, none);
 			ID3D11RenderTargetView* no = nullptr;
 			a_ctx->OMSetRenderTargets(1, &no, nullptr);
-			if (done) {
-				a_ctx->GenerateMips(io.colour.from.Get());
-				a_ctx->GenerateMips(io.normal.from.Get());
-			}
+			if (done)
+				for (auto& o : all)
+					a_ctx->GenerateMips(o.to->from.Get());
 			return done;
 		}
 
 	private:
-		bool Fit(Copy& io, UINT a_w, UINT a_h) const
+		bool Fit(Copy& io, UINT a_w, UINT a_h, DXGI_FORMAT a_f) const
 		{
-			if (io.texture && io.width == a_w && io.height == a_h)
+			if (io.texture && io.width == a_w && io.height == a_h && io.format == a_f)
 				return true;
 			io = {};
 			D3D11_TEXTURE2D_DESC d{};
@@ -124,7 +196,7 @@ namespace PCS::Merge
 			d.Height = a_h;
 			d.MipLevels = 0;
 			d.ArraySize = 1;
-			d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			d.Format = a_f;
 			d.SampleDesc.Count = 1;
 			d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 			d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
@@ -138,15 +210,16 @@ namespace PCS::Merge
 			}
 			io.width = a_w;
 			io.height = a_h;
+			io.format = a_f;
 			return true;
 		}
 
-		bool Move(ID3D11DeviceContext* a_ctx, float a_x, float a_y) const
+		bool Move(ID3D11DeviceContext* a_ctx, float a_x, float a_y, float a_lod) const
 		{
 			D3D11_MAPPED_SUBRESOURCE ms{};
 			if (FAILED(a_ctx->Map(_moved.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms)))
 				return false;
-			const float c[4]{ a_x, a_y, 0, 0 };
+			const float c[4]{ a_x, a_y, a_lod, 0 };
 			std::memcpy(ms.pData, c, sizeof(c));
 			a_ctx->Unmap(_moved.Get(), 0);
 			return true;
@@ -154,8 +227,8 @@ namespace PCS::Merge
 
 		// one texture: all of it as it is, then the skin's triangles with the scars, a little aside first (the edges of the skin are
 		// painted past, or a wound across a seam would show a line of bare skin), in place last
-		bool Pass(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Copy& a_to, ID3D11ShaderResourceView* a_source, ID3D11ShaderResourceView* a_colour, ID3D11ShaderResourceView* a_normal,
-			ID3D11ShaderResourceView* const (&a_scars)[3], ID3D11PixelShader* a_ps) const
+		bool Pass(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Copy& a_to, ID3D11ShaderResourceView* a_source, ID3D11ShaderResourceView* const (&a_skin)[3],
+			ID3D11ShaderResourceView* const (&a_scars)[3], ID3D11PixelShader* a_ps, float a_lod) const
 		{
 			a_ctx->OMSetRenderTargets(1, a_to.to.GetAddressOf(), nullptr);
 			const D3D11_VIEWPORT view{ 0, 0, static_cast<float>(a_to.width), static_cast<float>(a_to.height), 0, 1 };
@@ -163,17 +236,18 @@ namespace PCS::Merge
 			ID3D11ShaderResourceView* nothing[3]{};
 			a_ctx->PSSetShaderResources(122, 3, nothing);
 			a_ctx->PSSetShaderResources(0, 1, &a_source);
+			if (!Move(a_ctx, 0, 0, a_lod))
+				return false;
 			a_ctx->VSSetShader(_full.Get(), nullptr, 0);
 			a_ctx->PSSetShader(_copy.Get(), nullptr, 0);
 			a_ctx->Draw(3, 0);
-			ID3D11ShaderResourceView* skin[2]{ a_colour, a_normal };
-			a_ctx->PSSetShaderResources(0, 2, skin);
+			a_ctx->PSSetShaderResources(0, 3, a_skin);
 			a_ctx->PSSetShaderResources(122, 3, a_scars);
 			a_ctx->VSSetShader(_vs.Get(), nullptr, 0);
 			a_ctx->PSSetShader(a_ps, nullptr, 0);
 			constexpr float aside[5][2]{ { -1.5f, -1.5f }, { 1.5f, -1.5f }, { -1.5f, 1.5f }, { 1.5f, 1.5f }, { 0, 0 } };
 			for (auto& a : aside) {
-				if (!Move(a_ctx, a[0] * 2 / a_to.width, a[1] * 2 / a_to.height))
+				if (!Move(a_ctx, a[0] * 2 / a_to.width, a[1] * 2 / a_to.height, a_lod))
 					return false;
 				a_ctx->DrawIndexed(a_g.count, 0, 0);
 			}
@@ -182,7 +256,7 @@ namespace PCS::Merge
 
 		ComPtr<ID3D11Device>            _device;
 		ComPtr<ID3D11VertexShader>      _vs, _full;
-		ComPtr<ID3D11PixelShader>       _copy, _colour, _msn, _tangent;
+		ComPtr<ID3D11PixelShader>       _copy, _colour, _msn, _tangent, _specular, _fur;
 		ComPtr<ID3D11InputLayout>       _layout;
 		ComPtr<ID3D11SamplerState>      _sampler;
 		ComPtr<ID3D11RasterizerState>   _raster;

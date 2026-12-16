@@ -18,6 +18,7 @@
 #include <d3dcommon.h>
 
 #include <array>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -26,6 +27,7 @@
 #include <ranges>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 

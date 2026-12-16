@@ -48,6 +48,11 @@ namespace PCS
 		};
 		static constexpr int kGroups = 4;
 		std::array<Group, kGroups> groups{};
+		// ENB edition 0.2.0: another's skin gets copies of its textures with the scars in them: at most this side (a 4K body read at
+		// 2048: a quarter of the memory), and all of them within this video memory (followers first, then the nearest)
+		int   enbOthersSide = 2048;
+		int   enbOthersMB = 1024;
+		bool  enbSpecular = true;  // and a model-space body's specular map: wet wounds shine, crusts are dull
 		int   careKey = 0;         // none: his keypad is his favourites'. Treats the worst wound with what is carried
 		int   smallKey = 0, bigKey = 0, ageKey = 0, clearKey = 0;  // keypad 1, 2, 3, 0: 79, 80, 81, 82
 
@@ -105,6 +110,9 @@ namespace PCS
 			f(section[g], "iGoreFace", groups[g].goreFace);
 			f(section[g], "iWorst", groups[g].worst);
 		}
+		f("ENB", "iOthersMaxSide", enbOthersSide);
+		f("ENB", "iOthersVideoMemoryMB", enbOthersMB);
+		f("ENB", "bSpecular", enbSpecular);
 		f("Malus", "bEnabled", malus);
 		f("Malus", "fStrength", malusStrength);
 			f("Test", "iSmallCutKey", smallKey);
@@ -141,6 +149,8 @@ namespace PCS
 			gore = std::clamp(gore, 0, 3);
 			detail = std::clamp(detail, 1, 3);
 			others = std::clamp(others, 0, 2);
+			enbOthersSide = static_cast<int>(std::bit_floor(static_cast<unsigned>(std::clamp(enbOthersSide, 256, 8192))));
+			enbOthersMB = std::clamp(enbOthersMB, 0, 16384);
 			for (int g = 0; g < kGroups; ++g) {
 				auto& x = groups[g];
 				if (x.on < 0)

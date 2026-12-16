@@ -289,8 +289,9 @@ namespace PCS::Scars
 			bool                          head = false;
 			std::uint64_t                 host = 0;       // a fur shell: the Kind of the skin whose paint it shows (0.9.12)
 		};
-		// ENB edition: the skin's own colour and normal textures, as the graphics card has them
-		bool OwnTextures(RE::BSGeometry* a_geom, ID3D11ShaderResourceView*& o_colour, ID3D11ShaderResourceView*& o_normal, bool& o_modelSpace)
+		// ENB edition: the skin's own colour and normal textures, as the graphics card has them; 0.2.0: and a model-space body's specular
+		// map (its texture set's eighth, bound in t2). A tattoo may have no normal map
+		bool OwnTextures(RE::BSGeometry* a_geom, Merge::Sources& o)
 		{
 			auto* lsp = netimmerse_cast<RE::BSLightingShaderProperty*>(a_geom->GetGeometryRuntimeData().shaderProperty.get());
 			if (!lsp || !lsp->material)
@@ -300,10 +301,11 @@ namespace PCS::Scars
 				auto* r = a_t ? reinterpret_cast<RE::NiTexture::RendererData*>(a_t->rendererTexture) : nullptr;
 				return r ? reinterpret_cast<ID3D11ShaderResourceView*>(r->resourceView) : nullptr;
 			};
-			o_colour = view(m->diffuseTexture.get());
-			o_normal = view(m->normalTexture.get());
-			o_modelSpace = lsp->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kModelSpaceNormals);
-			return o_colour && o_normal;
+			o.colour = view(m->diffuseTexture.get());
+			o.normal = view(m->normalTexture.get());
+			o.modelSpace = lsp->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kModelSpaceNormals);
+			o.specular = o.modelSpace ? view(m->specularBackLightingTexture.get()) : nullptr;
+			return o.colour != nullptr;
 		}
 
 		RE::Actor* Self();     // the one whose scars are worked on
@@ -474,7 +476,8 @@ namespace PCS::Scars
 			// ENB edition: the skin's own textures with the scars in them, and what they were made of (the painting, the skin's textures)
 			std::shared_ptr<Merge::Merged>                      merged;
 			std::uint64_t                                       mergedAt = 0;
-			const void*                                         mergedFrom[2]{};
+			const void*                                         mergedFrom[3]{};
+			UINT                                                mergedMost = 0;
 		};
 
 		// one who has scars: the player, or another. Main thread. What follows works on g_me; Scope says who that is
@@ -488,6 +491,7 @@ namespace PCS::Scars
 			std::unordered_map<std::uint64_t, std::pair<Kept, std::chrono::steady_clock::time_point>> gone;
 			std::shared_ptr<const Skin::Mesh>               bare;  // the body as it was last seen bare
 			std::shared_ptr<Render::Snapshot>               drawn;
+			bool                                            mayMerge = false;  // ENB edition 0.2.0: another, within the video memory given (Tick)
 			using Time = std::chrono::steady_clock::time_point;
 			Time                                  last{}, lastBig{}, lastScar{}, lastBare{};
 			std::array<Time, Magic::kFamilies>    spell{};
@@ -1000,7 +1004,7 @@ namespace PCS::Scars
 		k.seed = static_cast<float>(k.id % 97) * 1.37f;
 		if (best.tri < 0 || !Skin::Tie(on, best, s.way, k)) {
 			logger::info("scar: '{}' not made: {}", s.en, why);
-			Tell("No bare skin there: take the armour off", "Pas de peau visible ici : enlève l'armure");
+			Tell("No bare skin there: take the armour off", "Pas de peau visible ici : enlÃ¨ve l'armure");
 			return;
 		}
 		k.level = Rules::kLasting;
@@ -1958,7 +1962,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Cast(s);
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue à frapper");
+			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
 	}
 
 	void TestGore(int a_what, bool a_head)
@@ -1981,7 +1985,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell(a_what == 3 ? "No bare ear left to split" : "No bare skin to strike", a_what == 3 ? "Plus d'oreille nue à fendre" : "Pas de peau nue à frapper");
+			Tell(a_what == 3 ? "No bare ear left to split" : "No bare skin to strike", a_what == 3 ? "Plus d'oreille nue Ã  fendre" : "Pas de peau nue Ã  frapper");
 	}
 
 	void TestMore(std::uint32_t a_kind)
@@ -2000,7 +2004,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue à frapper");
+			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
 	}
 
 	void TestFace(int a_wound)
@@ -2024,7 +2028,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell("Not possible: already there on both sides, or the head is not shown", "Impossible : déjà là des deux côtés, ou tête non visible");
+			Tell("Not possible: already there on both sides, or the head is not shown", "Impossible : dÃ©jÃ  lÃ  des deux cÃ´tÃ©s, ou tÃªte non visible");
 	}
 
 	void TestBlow(int a_weapon, int a_part, float a_angle)
@@ -2045,7 +2049,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue à frapper");
+			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
 	}
 
 	void TestSmall() { Make(g_small++ % Places::kSmall); }
@@ -2135,7 +2139,7 @@ namespace PCS::Scars
 			return Tell("No scar yet", "Aucune cicatrice");
 		const float           now = g_me->marks.back().age >= 2.5f ? 0.0f : std::floor(g_me->marks.back().age + 1.5f);
 		constexpr const char* en[]{ "Scars: fresh", "Scars: scab", "Scars: pink", "Scars: healed" };
-		constexpr const char* fr[]{ "Cicatrices : fraîches", "Cicatrices : croûte", "Cicatrices : roses", "Cicatrices : guéries" };
+		constexpr const char* fr[]{ "Cicatrices : fraÃ®ches", "Cicatrices : croÃ»te", "Cicatrices : roses", "Cicatrices : guÃ©ries" };
 		const int             i = std::clamp(static_cast<int>(now), 0, 3);
 		SetAge(0, now);
 		Tell(en[i], fr[i]);
@@ -2150,7 +2154,7 @@ namespace PCS::Scars
 		else
 			Rebuild();
 		if (!a_id)
-			Tell("Scars removed", "Cicatrices effacées");
+			Tell("Scars removed", "Cicatrices effacÃ©es");
 	}
 
 	void Clear()
@@ -2174,6 +2178,13 @@ namespace PCS::Scars
 			}
 			return;
 		}
+		if (g_me->id && !g_me->mayMerge) {  // ENB edition 0.2.0: beyond the video memory given (Tick): nothing would show the painting
+			if (g_me->drawn) {
+				g_me->drawn.reset();
+				Publish();
+			}
+			return;
+		}
 		const auto start = std::chrono::steady_clock::now();
 		Heal();
 		auto       snap = std::make_shared<Render::Snapshot>();
@@ -2182,6 +2193,37 @@ namespace PCS::Scars
 		int        placedAgain = 0, changed = 0;
 		std::unordered_map<std::uint64_t, const RE::BSGeometry*> owner;   // a kind of skin -> the one its marks follow
 		std::unordered_map<std::uint64_t, std::shared_ptr<const Bake::Target>> painted;  // a kind of skin -> its textures, for the tattoos over it
+		std::unordered_map<std::uint64_t, const Kept*>                         hosts;    // ENB edition: and what it was painted on
+		// ENB edition: the scars into copies of a skin's own textures (or a fur shell's, a tattoo's over it, laid out as it), when the
+		// painting or those textures change. Another's are smaller, and only within the video memory given (Tick)
+		const auto merge = [&](Kept& k, RE::BSGeometry* a_geom, const Kept& a_host, Merge::Kind a_kind, bool a_head) {
+			if (g_me->id && !g_me->mayMerge) {
+				k.merged.reset();
+				return;
+			}
+			Merge::Sources src;
+			if (!a_host.skin || !a_host.loaded || !OwnTextures(a_geom, src))
+				return;
+			src.kind = a_kind;
+			if (a_head || !Settings::Get().enbSpecular)
+				src.specular = nullptr;  // a head's t2 is not a specular map
+			src.most = g_me->id ? static_cast<UINT>(Settings::Get().enbOthersSide) : 8192u;
+			if (k.merged && k.mergedAt == a_host.painted && k.mergedFrom[0] == src.colour && k.mergedFrom[1] == src.normal && k.mergedFrom[2] == src.specular && k.mergedMost == src.most)
+				return;
+			if (!Render::Merge(a_host.loaded, a_host.skin, src, k.merged))
+				return;
+			k.mergedAt = a_host.painted;
+			k.mergedFrom[0] = src.colour;
+			k.mergedFrom[1] = src.normal;
+			k.mergedFrom[2] = src.specular;
+			k.mergedMost = src.most;
+			if (Settings::Get().debugLog) {
+				const auto& m = *k.merged;
+				logger::info("enb: {}'s '{}' merged into its own textures ({}x{}, normal {}x{}{}, {}{}, {:.0f} MB)", g_me->id ? std::format("{:08X}", g_me->id) : std::string("player"), a_geom->name.c_str(),
+					m.colour.width, m.colour.height, m.normal.width, m.normal.height, m.specular.texture ? std::format(", specular {}x{}", m.specular.width, m.specular.height) : std::string(),
+					src.modelSpace ? "model space" : "tangent space", a_kind == Merge::Kind::kFur ? ", a fur shell" : a_kind == Merge::Kind::kOverlay ? ", a tattoo" : "", m.Bytes() / 1048576.0);
+			}
+		};
 		int                                                      paintedNow = 0;
 		float                                                    share = 0;
 		std::unordered_map<std::uint64_t, const Kept*>           twins;   // the same vertices: worked out once
@@ -2286,7 +2328,9 @@ namespace PCS::Scars
 			const auto kind = k.mesh->Kind() ^ (s.head ? 1ull << 63 : 0ull);
 			if (s.part == Part::kOverlay || s.part == Part::kFur) {  // the same texture space as the skin under it: what that one has, nothing to work out
 				if (const auto it = painted.find(s.part == Part::kFur ? s.host : kind); it != painted.end() && (s.part == Part::kFur || Settings::Get().overlays)) {
-					snap->map[s.geom.get()] = { it->second, s.part == Part::kOverlay };
+					if (const auto h = hosts.find(it->first); h != hosts.end())
+						merge(k, s.geom.get(), *h->second, s.part == Part::kFur ? Merge::Kind::kFur : Merge::Kind::kOverlay, s.head);
+					snap->map[s.geom.get()] = { it->second, s.part == Part::kOverlay, k.merged };
 					snap->keep.push_back(s.geom);
 				}
 				if (!moves && print)
@@ -2331,6 +2375,7 @@ namespace PCS::Scars
 				twins.try_emplace(twinKey, &k);
 			if (k.placed.empty() || k.mesh->uv.empty()) {
 				k.skin.reset();
+				k.merged.reset();
 				k.painted = 0;
 				continue;
 			}
@@ -2422,23 +2467,9 @@ namespace PCS::Scars
 				} else if (!k.skin)
 					continue;
 			}
-			// ENB edition (first test: the player's skins only): the scars into copies of the skin's own textures, when the painting or
-			// those textures change
-			if (!g_me->id && k.skin && k.loaded) {
-				ID3D11ShaderResourceView *colour = nullptr, *normal = nullptr;
-				bool                      modelSpace = false;
-				if (OwnTextures(s.geom.get(), colour, normal, modelSpace) && (!k.merged || k.mergedAt != k.painted || k.mergedFrom[0] != colour || k.mergedFrom[1] != normal)) {
-					if (Render::Merge(k.loaded, k.skin, colour, normal, modelSpace, k.merged)) {
-						k.mergedAt = k.painted;
-						k.mergedFrom[0] = colour;
-						k.mergedFrom[1] = normal;
-						if (Settings::Get().debugLog)
-							logger::info("enb: '{}' merged into its own textures ({}x{}, normal {}x{}, {})", s.geom->name.c_str(), k.merged->colour.width, k.merged->colour.height,
-								k.merged->normal.width, k.merged->normal.height, modelSpace ? "model space" : "tangent space");
-					}
-				}
-			}
+			merge(k, s.geom.get(), k, Merge::Kind::kSkin, s.head);
 			painted.try_emplace(kind, k.skin);
+			hosts.try_emplace(kind, &k);
 			snap->map[s.geom.get()] = { k.skin, false, k.merged };
 			snap->keep.push_back(s.geom);
 		}
@@ -2452,6 +2483,7 @@ namespace PCS::Scars
 				}
 				// kept a while: a skin that is put on again, or rebuilt by another mod, comes back with its paint
 				auto& k = it->second;
+				k.merged.reset();  // ENB edition: made again if it comes back (a moment's work), its video memory free meanwhile
 				if (k.mesh && k.print && k.skin && g_me->gone.size() < 12 && !k.moves)
 					g_me->gone.insert_or_assign(k.print ^ (k.head ? 0x9E3779B97F4A7C15ull : 0ull), std::pair{ std::move(k), t });
 				it = g_me->kept.erase(it);
@@ -2507,6 +2539,11 @@ namespace PCS::Scars
 	// about once a second: the player, then a few of the others, in turn
 	void Tick()
 	{
+		// ENB edition 0.2.0: what was drawn, each minute (are our textures where the skin's were)
+		if (static auto stats = std::chrono::steady_clock::now(); Settings::Get().debugLog && std::chrono::steady_clock::now() - stats > std::chrono::seconds(60)) {
+			stats = std::chrono::steady_clock::now();
+			Render::LogStats();
+		}
 		Rebuild();
 		Malus::Update(g_player.marks);
 		if (g_others.empty())
@@ -2539,6 +2576,64 @@ namespace PCS::Scars
 			++i;
 			++it;
 		}
+		// ENB edition 0.2.0: the copies of others' skins (followers first, then the nearest) within the video memory given; those beyond
+		// are not painted at all (nothing would show them), and give theirs back
+		{
+			struct One
+			{
+				Body*       b;
+				bool        follower;
+				float       away;
+				std::size_t bytes;
+			};
+			std::vector<One> close;
+			const auto       side = static_cast<std::size_t>(Settings::Get().enbOthersSide);
+			for (auto& [id, b] : g_others) {
+				auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+				if (!actor || !actor->Is3DLoaded() || !player || b.marks.empty())
+					continue;
+				const float away = actor->GetPosition().GetDistance(player->GetPosition());
+				if (away > 3000.0f)
+					continue;
+				std::size_t bytes = 0;
+				for (auto& [g, k] : b.kept)
+					bytes += k.merged ? k.merged->Bytes() : 0;
+				if (!bytes)
+					bytes = side * side * 4 * 4 / 3 * 5 / 2;  // not yet made: a body's colour, normal and specular, its hands, feet and head
+				close.push_back({ &b, actor->IsPlayerTeammate(), away, bytes });
+			}
+			std::ranges::sort(close, [](const One& a, const One& b) { return a.follower != b.follower ? a.follower : a.away < b.away; });
+			const std::size_t budget = static_cast<std::size_t>(Settings::Get().enbOthersMB) << 20;
+			std::size_t       used = 0, shown = 0, left = 0;
+			std::unordered_set<const Body*> may;
+			for (auto& o : close) {
+				if (used + o.bytes > budget)
+					continue;
+				used += o.bytes;
+				may.insert(o.b);
+			}
+			for (auto& [id, b] : g_others) {
+				const bool now = may.contains(&b);
+				if (b.mayMerge && !now) {
+					changed = changed || b.drawn;
+					b.drawn.reset();
+					b.kept.clear();
+					b.gone.clear();
+					++left;
+				} else if (!b.mayMerge && now)
+					due.insert(due.begin(), id);
+				b.mayMerge = now;
+				shown += now;
+			}
+			static std::size_t lastShown = SIZE_MAX, lastNear = SIZE_MAX;
+			if (Settings::Get().debugLog && (shown != lastShown || close.size() != lastNear || left)) {
+				lastShown = shown;
+				lastNear = close.size();
+				logger::info("enb: the scars of {} of {} other(s) near shown, about {:.0f} of {} MB{}", shown, close.size(), used / 1048576.0, Settings::Get().enbOthersMB,
+					left ? std::format(" ({} beyond: their copies freed)", left) : std::string());
+			}
+		}
+		std::erase_if(due, [](RE::FormID a_id) { const auto it = g_others.find(a_id); return it == g_others.end() || !it->second.mayMerge; });
 		if (changed)
 			Publish();
 		for (const auto id : due) {

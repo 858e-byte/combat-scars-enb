@@ -1,0 +1,340 @@
+// Procedural Combat Scars - paints the scars of a skin into its three textures (shaders\PCS\Bake.hlsl). Direct3D only, no game code:
+// tools\skin_test draws with this very file.
+// Copyright (C) 2026 nozarashi001
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "FormsData.h"
+#include "Skin.h"
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <cstring>
+#include <map>
+#include <vector>
+#include <memory>
+
+namespace PCS::Bake
+{
+	using Microsoft::WRL::ComPtr;
+	inline constexpr std::uint32_t kMost = 128, kFloat4s = 1 + 4 * kMost;  // layout: Field.hlsli
+	using Data = std::array<float, 4 * kFloat4s>;
+	inline constexpr int kTextures = 3;
+
+	struct Target
+	{
+		int                              side = 0;
+		ComPtr<ID3D11RenderTargetView>   to[kTextures];
+		ComPtr<ID3D11ShaderResourceView> from[kTextures];
+	};
+	struct Geometry
+	{
+		ComPtr<ID3D11Buffer> vertices, indices;
+		UINT                 count = 0;
+	};
+
+	// the side a skin's textures need for a_fine texels a unit of skin: a fine cut is a third of a unit wide
+	inline int SideFor(const Skin::Mesh& m, float a_fine, int a_most)
+	{
+		double skin = 0, flat = 0;
+		for (auto& t : m.tris) {
+			skin += 0.5 * Skin::Len(Skin::TriNormal(m, t));
+			const float *a = &m.uv[2 * t[0]], *b = &m.uv[2 * t[1]], *c = &m.uv[2 * t[2]];
+			flat += 0.5 * std::fabs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+		}
+		const double needs = flat > 1e-9 ? a_fine / std::sqrt(flat / (std::max)(skin, 1e-9)) : 1024.0;
+		int          side = 256;
+		while (side < a_most && side * 1.25 < needs)
+			side *= 2;
+		return side;
+	}
+
+	// what is to be painted again: the skin around some places (model units), or all of it
+	struct Area
+	{
+		bool                                        all = true;
+		std::vector<std::pair<Skin::V3, float>>     at;  // a place, how far
+		void Add(const Area& a)
+		{
+			all = all || a.all;
+			at.insert(at.end(), a.at.begin(), a.at.end());
+		}
+	};
+	// where a mark may show. d: its four float4
+	inline Area Around(const float* d)
+	{
+		const float kind = d[3], half = d[7], deep = d[15];
+		const bool  wrapped = d[13] < 0.0f;  // bandaged (Field.hlsli)
+		const bool  zone = kind > 4.5f && kind < 20.5f;
+		if (zone && half > 12.0f)
+			return {};
+		if (kind > 28.5f && kind < 30.5f)  // 0.9.14: skin torn off wide, a face torn: its tags hang below it (Ripped.hlsli)
+			return { false, { { Skin::V3{ d[0], d[1], d[2] }, half * 1.7f + d[11] * 2.6f + 6.0f } } };
+		const float reach = zone ? half * 2.6f + 3.0f : (std::max)(half * 1.7f, kind > 3.5f && kind < 4.5f ? deep * 1.5f : 0.0f) + (std::min)(half, 5.0f) * 2.2f + 4.0f;  // the blood runs down
+		// a bandage goes around the limb
+		return { false, { { Skin::V3{ d[0], d[1], d[2] }, wrapped ? (std::max)(reach, 18.0f) : reach } } };
+	}
+
+	class Painter
+	{
+	public:
+		bool Start(ID3D11Device* a_device, const void* a_vs, std::size_t a_vsSize, const void* a_ps, std::size_t a_psSize, const void* a_slope, std::size_t a_slopeSize,
+			const std::array<ID3D11ShaderResourceView*, 3>& a_drawn)
+		{
+			_device = a_device;
+			for (int i = 0; i < 3; ++i)
+				_drawn[i] = a_drawn[i];
+			// 0.9.9: the 120 shapes of Plaies120 (FormsData.h, Forms.hlsli): one float4 a model (first capsule, count, matter, threads),
+			// then two a capsule (x0 y0 r0 -, x1 y1 r1 -)
+			{
+				std::vector<float> f(4 * (Forms::kModels + 2 * Forms::kCapsules), 0.0f);
+				for (std::uint32_t m = 0; m < Forms::kModels; ++m) {
+					const auto& o = Forms::kAll[m];
+					const float v[4]{ static_cast<float>(o.first), static_cast<float>(o.count), static_cast<float>(o.matter), static_cast<float>(o.threadCount) };
+					std::memcpy(&f[4 * m], v, sizeof(v));
+				}
+				for (std::uint32_t c = 0; c < Forms::kCapsules; ++c) {
+					const auto& k = Forms::kCapsule[c];
+					const float v[8]{ k[0], k[1], k[2], 0, k[3], k[4], k[5], 0 };
+					std::memcpy(&f[4 * (Forms::kModels + 2 * c)], v, sizeof(v));
+				}
+				const D3D11_BUFFER_DESC      bd{ static_cast<UINT>(f.size() * 4), D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0, 0 };
+				const D3D11_SUBRESOURCE_DATA sd{ f.data(), 0, 0 };
+				ComPtr<ID3D11Buffer>         b;
+				D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+				vd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+				vd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+				vd.Buffer.NumElements = static_cast<UINT>(f.size() / 4);
+				if (FAILED(a_device->CreateBuffer(&bd, &sd, &b)) || FAILED(a_device->CreateShaderResourceView(b.Get(), &vd, &_forms)))
+					return _ok = false;
+			}
+			const D3D11_INPUT_ELEMENT_DESC e[]{ { "P", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "T", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+				{ "N", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0 } };
+			D3D11_SAMPLER_DESC s{};
+			s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+			s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+			s.MaxLOD = D3D11_FLOAT32_MAX;
+			D3D11_RASTERIZER_DESC r{};
+			r.FillMode = D3D11_FILL_SOLID;
+			r.CullMode = D3D11_CULL_NONE;
+			// what is painted once is not painted again: the passes a little aside only fill the skin's edges
+			D3D11_DEPTH_STENCIL_DESC d{};
+			d.StencilEnable = TRUE;
+			d.StencilReadMask = d.StencilWriteMask = 0xFF;
+			d.FrontFace = { D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_INCR_SAT, D3D11_COMPARISON_EQUAL };
+			d.BackFace = d.FrontFace;
+			// 0.9.12: in place, two triangles on the same texels (a beast's two flanks share them: mirrored) keep the one with the most of a
+			// wound (Bake.hlsl's depth): the first drawn won, and a wound came out in shards
+			D3D11_DEPTH_STENCIL_DESC m = d;
+			m.DepthEnable = TRUE;
+			m.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+			m.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+			m.FrontFace.StencilFunc = m.BackFace.StencilFunc = D3D11_COMPARISON_ALWAYS;
+			D3D11_BLEND_DESC         b{};
+			for (auto& t : b.RenderTarget)
+				t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+			D3D11_BLEND_DESC         rg{};  // the second pass writes the slope alone
+			rg.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN;
+			D3D11_BUFFER_DESC c{ 16, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+			_ok = SUCCEEDED(a_device->CreateVertexShader(a_vs, a_vsSize, nullptr, &_vs)) && SUCCEEDED(a_device->CreatePixelShader(a_ps, a_psSize, nullptr, &_ps)) &&
+			      SUCCEEDED(a_device->CreateInputLayout(e, 3, a_vs, a_vsSize, &_layout)) && SUCCEEDED(a_device->CreateSamplerState(&s, &_sampler)) && SUCCEEDED(a_device->CreateRasterizerState(&r, &_raster)) &&
+			      SUCCEEDED(a_device->CreateDepthStencilState(&d, &_depth)) && SUCCEEDED(a_device->CreateBlendState(&b, &_blend)) && SUCCEEDED(a_device->CreateBuffer(&c, nullptr, &_moved)) &&
+			      SUCCEEDED(a_device->CreatePixelShader(a_slope, a_slopeSize, nullptr, &_slope)) && SUCCEEDED(a_device->CreateBlendState(&rg, &_rg)) &&
+			      SUCCEEDED(a_device->CreateDepthStencilState(&m, &_depthMain));
+			return _ok;
+		}
+		bool Ok() const { return _ok; }
+
+		std::shared_ptr<Target> Make(int a_side)
+		{
+			auto                 t = std::make_shared<Target>();
+			D3D11_TEXTURE2D_DESC d{};
+			auto&                done = _done[a_side];  // one for each size, shared: the stencil, and the heights
+			if (!done) {
+				ComPtr<ID3D11Texture2D>    x, y;
+				const D3D11_TEXTURE2D_DESC z{ static_cast<UINT>(a_side), static_cast<UINT>(a_side), 1, 1, DXGI_FORMAT_D24_UNORM_S8_UINT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0 };
+				const D3D11_TEXTURE2D_DESC hd{ static_cast<UINT>(a_side), static_cast<UINT>(a_side), 1, 1, DXGI_FORMAT_R16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0 };
+				auto&                      h = _height[a_side];
+				if (FAILED(_device->CreateTexture2D(&z, nullptr, &x)) || FAILED(_device->CreateDepthStencilView(x.Get(), nullptr, &done)) || FAILED(_device->CreateTexture2D(&hd, nullptr, &y)) ||
+					FAILED(_device->CreateRenderTargetView(y.Get(), nullptr, &h.first)) || FAILED(_device->CreateShaderResourceView(y.Get(), nullptr, &h.second))) {
+					done.Reset();
+					return nullptr;
+				}
+			}
+			d.Width = d.Height = a_side;
+			d.MipLevels = 0;
+			d.ArraySize = 1;
+			d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			d.SampleDesc.Count = 1;
+			d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+			t->side = a_side;
+			for (int i = 0; i < kTextures; ++i) {
+				ComPtr<ID3D11Texture2D>       x;
+				D3D11_RENDER_TARGET_VIEW_DESC v{};
+				v.Format = d.Format;
+				v.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+				if (FAILED(_device->CreateTexture2D(&d, nullptr, &x)) || FAILED(_device->CreateRenderTargetView(x.Get(), &v, &t->to[i])) || FAILED(_device->CreateShaderResourceView(x.Get(), nullptr, &t->from[i])))
+					return nullptr;
+			}
+			return t;
+		}
+
+		std::shared_ptr<Geometry> Load(const Skin::Mesh& m) const
+		{
+			if (m.pos.empty() || m.tris.empty() || m.uv.size() != m.pos.size() * 2)
+				return nullptr;
+			std::vector<Skin::V3> n(m.pos.size());
+			for (auto& t : m.tris)
+				for (auto v : t)
+					n[v] = n[v] + Skin::TriNormal(m, t);
+			std::vector<float> v;
+			v.reserve(m.pos.size() * 8);
+			for (std::size_t i = 0; i < m.pos.size(); ++i) {
+				const auto u = Skin::Unit(n[i]);
+				v.insert(v.end(), { m.pos[i].x, m.pos[i].y, m.pos[i].z, m.uv[2 * i], m.uv[2 * i + 1], u.x, u.y, u.z });
+			}
+			auto g = std::make_shared<Geometry>();
+			g->count = static_cast<UINT>(m.tris.size() * 3);
+			g->vertices = Fixed(v.data(), v.size() * 4, D3D11_BIND_VERTEX_BUFFER);
+			g->indices = Fixed(m.tris.data(), m.tris.size() * 6, D3D11_BIND_INDEX_BUFFER);
+			return g->vertices && g->indices ? g : nullptr;
+		}
+
+		// on any context: the plugin's is a deferred one, run by the game's render thread with its own state put back after
+		bool Paint(ID3D11DeviceContext* a_ctx, const Geometry& a_g, const Data& a_data, const Target& a_to, const Area& a_where = {}, const Skin::Mesh* a_mesh = nullptr, float* o_share = nullptr) const
+		{
+			ComPtr<ID3D11Buffer> some, someSlope;  // only the triangles around: the heights a little further than the slopes
+			UINT                 count = a_g.count, countSlope = a_g.count;
+			if (!a_where.all && a_mesh) {
+				const auto pick = [&](float a_more, ComPtr<ID3D11Buffer>& o_b, UINT& o_n) {
+					std::vector<char> in(a_mesh->pos.size(), 0);
+					for (std::size_t v = 0; v < in.size(); ++v)
+						for (auto& [at, far_] : a_where.at)
+							if (const auto e = a_mesh->pos[v] - at; Skin::Dot(e, e) < (far_ + a_more) * (far_ + a_more)) {
+								in[v] = 1;
+								break;
+							}
+					std::vector<std::array<std::uint16_t, 3>> tris;
+					for (auto& t : a_mesh->tris)
+						if (in[t[0]] || in[t[1]] || in[t[2]])
+							tris.push_back(t);
+					o_n = static_cast<UINT>(tris.size() * 3);
+					if (!tris.empty())
+						o_b = Fixed(tris.data(), tris.size() * 6, D3D11_BIND_INDEX_BUFFER);
+					return tris.size();
+				};
+				const auto n = pick(2.0f, some, count);
+				pick(0.0f, someSlope, countSlope);
+				if (o_share)
+					*o_share = static_cast<float>(n) / static_cast<float>((std::max)(a_mesh->tris.size(), std::size_t{ 1 }));
+				if (!n)
+					return true;
+				if (!some || (countSlope && !someSlope))
+					return false;
+			} else if (o_share)
+				*o_share = 1.0f;
+			auto                            data = Fixed(a_data.data(), sizeof(Data), D3D11_BIND_SHADER_RESOURCE);
+			D3D11_SHADER_RESOURCE_VIEW_DESC d{};
+			d.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+			d.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+			d.Buffer.NumElements = kFloat4s;
+			ComPtr<ID3D11ShaderResourceView> marks;
+			if (!_ok || !data || FAILED(_device->CreateShaderResourceView(data.Get(), &d, &marks)))
+				return false;
+			const auto&             height = _height.at(a_to.side);
+			ID3D11RenderTargetView* to[kTextures + 1]{ a_to.to[0].Get(), a_to.to[1].Get(), a_to.to[2].Get(), height.first.Get() };
+			// nothing: the skin as it is
+			constexpr float none[kTextures + 1][4]{ { 0.5f, 0.5f, 0.5f, 0 }, { 0, 0, 0, 0 }, { 0.5f, 0.5f, 0.6f / 0.9f, 0 }, { 0, 0, 0, 0 } };
+			if (!some)
+				for (int i = 0; i < kTextures + 1; ++i)
+					a_ctx->ClearRenderTargetView(to[i], none[i]);
+			const auto done = _done.at(a_to.side);
+			a_ctx->ClearDepthStencilView(done.Get(), D3D11_CLEAR_STENCIL | D3D11_CLEAR_DEPTH, 1.0f, 0);
+			a_ctx->OMSetRenderTargets(kTextures + 1, to, done.Get());
+			a_ctx->OMSetBlendState(_blend.Get(), nullptr, 0xFFFFFFFF);
+			const D3D11_VIEWPORT view{ 0, 0, static_cast<float>(a_to.side), static_cast<float>(a_to.side), 0, 1 };
+			a_ctx->RSSetViewports(1, &view);
+			a_ctx->RSSetState(_raster.Get());
+			const UINT stride = 32, off = 0;
+			a_ctx->IASetInputLayout(_layout.Get());
+			a_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			a_ctx->IASetVertexBuffers(0, 1, a_g.vertices.GetAddressOf(), &stride, &off);
+			a_ctx->IASetIndexBuffer(some ? some.Get() : a_g.indices.Get(), DXGI_FORMAT_R16_UINT, 0);
+			a_ctx->VSSetShader(_vs.Get(), nullptr, 0);
+			a_ctx->GSSetShader(nullptr, nullptr, 0);
+			a_ctx->HSSetShader(nullptr, nullptr, 0);
+			a_ctx->DSSetShader(nullptr, nullptr, 0);
+			a_ctx->PSSetShader(_ps.Get(), nullptr, 0);
+			a_ctx->VSSetConstantBuffers(0, 1, _moved.GetAddressOf());
+			a_ctx->PSSetConstantBuffers(0, 1, _moved.GetAddressOf());
+			a_ctx->PSSetSamplers(0, 1, _sampler.GetAddressOf());
+			ID3D11ShaderResourceView* from[5]{ marks.Get(), _drawn[0].Get(), _drawn[1].Get(), _drawn[2].Get(), _forms.Get() };
+			a_ctx->PSSetShaderResources(122, 5, from);
+			// in place, then a little aside, four ways, where nothing is yet: the skin's edges are painted past, or its seams would show
+			constexpr float aside[5][2]{ { 0, 0 }, { -1.5f, -1.5f }, { 1.5f, -1.5f }, { -1.5f, 1.5f }, { 1.5f, 1.5f } };
+			for (auto& a : aside) {
+				a_ctx->OMSetDepthStencilState(&a == &aside[0] ? _depthMain.Get() : _depth.Get(), 0);
+				D3D11_MAPPED_SUBRESOURCE ms{};
+				if (FAILED(a_ctx->Map(_moved.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms)))
+					return false;
+				const float c[4]{ a[0] * 2 / a_to.side, a[1] * 2 / a_to.side, static_cast<float>(a_to.side), 0 };
+				std::memcpy(ms.pData, c, sizeof(c));
+				a_ctx->Unmap(_moved.Get(), 0);
+				a_ctx->DrawIndexed(count, 0, 0);
+			}
+			// the slopes, from the heights: the form's x and y only
+			ID3D11RenderTargetView*   no[kTextures + 1]{};
+			ID3D11ShaderResourceView* off_[5]{};
+			a_ctx->OMSetRenderTargets(kTextures + 1, no, nullptr);
+			a_ctx->PSSetShaderResources(122, 5, off_);
+			if (countSlope) {
+				a_ctx->ClearDepthStencilView(done.Get(), D3D11_CLEAR_STENCIL, 0, 0);
+				a_ctx->OMSetRenderTargets(1, &to[2], done.Get());
+				a_ctx->OMSetBlendState(_rg.Get(), nullptr, 0xFFFFFFFF);
+				a_ctx->IASetIndexBuffer(someSlope ? someSlope.Get() : a_g.indices.Get(), DXGI_FORMAT_R16_UINT, 0);
+				a_ctx->PSSetShader(_slope.Get(), nullptr, 0);
+				a_ctx->PSSetShaderResources(0, 1, height.second.GetAddressOf());
+				for (auto& a : aside) {
+					D3D11_MAPPED_SUBRESOURCE ms{};
+					if (FAILED(a_ctx->Map(_moved.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms)))
+						return false;
+					const float c[4]{ a[0] * 2 / a_to.side, a[1] * 2 / a_to.side, static_cast<float>(a_to.side), 0 };
+					std::memcpy(ms.pData, c, sizeof(c));
+					a_ctx->Unmap(_moved.Get(), 0);
+					a_ctx->DrawIndexed(countSlope, 0, 0);
+				}
+				a_ctx->OMSetRenderTargets(kTextures + 1, no, nullptr);
+				a_ctx->PSSetShaderResources(0, 1, off_);
+			}
+			for (auto& v : a_to.from)
+				a_ctx->GenerateMips(v.Get());
+			return true;
+		}
+
+	private:
+		ComPtr<ID3D11Buffer> Fixed(const void* a_data, std::size_t a_n, UINT a_bind) const
+		{
+			const D3D11_BUFFER_DESC      d{ static_cast<UINT>(a_n), D3D11_USAGE_IMMUTABLE, a_bind, 0, 0, 0 };
+			const D3D11_SUBRESOURCE_DATA s{ a_data, 0, 0 };
+			ComPtr<ID3D11Buffer>         b;
+			_device->CreateBuffer(&d, &s, &b);
+			return b;
+		}
+
+		ComPtr<ID3D11Device>             _device;
+		ComPtr<ID3D11ShaderResourceView> _drawn[3], _forms;
+		ComPtr<ID3D11VertexShader>       _vs;
+		ComPtr<ID3D11PixelShader>        _ps, _slope;
+		ComPtr<ID3D11InputLayout>        _layout;
+		ComPtr<ID3D11SamplerState>       _sampler;
+		ComPtr<ID3D11RasterizerState>    _raster;
+		ComPtr<ID3D11DepthStencilState>  _depth, _depthMain;
+		ComPtr<ID3D11BlendState>         _blend, _rg;
+		ComPtr<ID3D11Buffer>             _moved;
+		std::map<int, ComPtr<ID3D11DepthStencilView>> _done;
+		std::map<int, std::pair<ComPtr<ID3D11RenderTargetView>, ComPtr<ID3D11ShaderResourceView>>> _height;
+		bool                             _ok = false;
+	};
+}

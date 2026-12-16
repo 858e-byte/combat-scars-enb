@@ -1,0 +1,34 @@
+# Procedural Combat Scars - the git repository holds the mod's source code only.
+# Everything else stays on this machine.
+
+# build output and caches (the xmake cache holds local paths)
+plugin/build/
+plugin/.xmake/
+plugin/dist/
+*.dll
+*.pdb
+*.obj
+*.exe
+__pycache__/
+
+# working notes: handoff, project state, test plans, design notes, documentation of the work
+PASSATION.md
+ETAT_DU_PROJET.md
+DOCUMENTATION.md
+CONCEPTION.md
+IDEES.md
+CATALOGUE_PLAIES.md
+ETUDE_CICATRICES.md
+ETENDUE_ET_SOINS.md
+BLESSURES.md
+plugin/LISEZMOI_TEST.md
+NEXUS_DESCRIPTION.md
+NEXUS_STICKY.txt
+
+# study of installed mods, test tools, working folder, previews
+etude/
+plugin/work/
+apercu/
+plugin/tools/*
+!plugin/tools/bake_shader.ps1
+BUILD.md.bak

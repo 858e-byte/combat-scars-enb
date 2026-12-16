@@ -1,0 +1,180 @@
+// Procedural Combat Scars - settings (Data\SKSE\Plugins\ProceduralCombatScars.ini, and the menu)
+// Copyright (C) 2026 nozarashi001
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+namespace PCS
+{
+	struct Settings
+	{
+		bool  shaderInject = true;
+		float relief = 1.0f;       // x the depth of the marks
+		int   detail = 2;          // how fine the scars are painted: 1 coarse (1024), 2 fine (2048), 3 finest (4096: much video memory)
+		bool  overlays = true;     // the scar cuts through RaceMenu's overlays (tattoos)
+		bool  firstPerson = true;  // and on the first person's arms
+		bool  debugLog = true;
+		bool  hits = true;         // real blows leave scars
+		float often = 1.0f;        // x the chance that a blow does
+		float gap = 0.3f;          // seconds between two scars, at least
+		int   others = 1;          // scars on people: 0 no, 1 those the player strikes and followers, 2 everyone near
+		bool  creatures = true;      // 0.9.10: on animals and monsters too (as people, by iOthers): not on spirits, atronachs, machines
+		float spread = 0.7f;       // how often a blow leaves a second wound elsewhere: arms, back, head, legs
+		float healing = 1.0f;      // x the speed of healing
+		bool  realTime = true;     // healing takes the days it takes in life; false: shortened
+		int   permanent = 1;       // 0 never, 1 by the wound, 2 always
+		bool  armour = true;       // an armour on the way stops it (a hole in it lets it through)
+		float bladeReach = 20.0f;  // the skin nearest to the weapon is struck when it is that near (units); 0: at random, as in 0.9.0
+		int   most = 96;           // scars on the player at most (16 to 128); a person has 16
+		bool  face = true;         // scars on the head too (never large ones)
+		bool  magic = true;        // spells leave scars
+		bool  zones = true;        // large ones too (a fireball, a dragon's breath)
+		int   gore = 1;            // 0 none, 1 moderate, 2 strong (to the bone)
+		bool  goreFace = true;     // on the face too, split ears included
+		bool  potions = true;      // potions and healing spells close the wounds
+		bool  fromBag = true;      // a bandage or a balm chosen in the inventory is put on
+		// 0.9.6: which wounds are made at all (the face and gore have their own)
+		bool  cuts = true, blunt = true, beasts = true, gaping = true, burns = true, cold = true, lightning = true, rot = true, strange = true;
+		// 0.9.6: fresh wounds slow the body down (off unless chosen)
+		bool  malus = false;
+		float malusStrength = 1.0f;  // x the maluses, 0 to 2
+		// 0.9.11: who may be marked, where, how badly: 0 the player, 1 followers, 2 other people, 3 beasts. -1: as the older keys said
+		struct Group
+		{
+			int on = -1;        // marks at all
+			int parts = -1;     // bits: 1 head and face, 2 arms, 4 hands, 8 torso, 16 back, 32 legs, 64 feet
+			int gore = -1;      // 0 none, 1 moderate, 2 strong, 3 extreme (0.9.14)
+			int goreFace = -1;  // gore on the face
+			int worst = -1;     // the worst wound: 0 light, 1 serious, 2 lasting
+		};
+		static constexpr int kGroups = 4;
+		std::array<Group, kGroups> groups{};
+		int   careKey = 0;         // none: his keypad is his favourites'. Treats the worst wound with what is carried
+		int   smallKey = 0, bigKey = 0, ageKey = 0, clearKey = 0;  // keypad 1, 2, 3, 0: 79, 80, 81, 82
+
+		static constexpr auto kPath = ".\\Data\\SKSE\\Plugins\\ProceduralCombatScarsENB.ini";
+
+		static Settings& Get()
+		{
+			static Settings s;
+			return s;
+		}
+
+		template <class F>
+		void Each(F&& f)  // section, key, value
+		{
+			f("General", "bShaderInject", shaderInject);
+			f("General", "fRelief", relief);
+			f("General", "iDetail", detail);
+			f("General", "bOverlays", overlays);
+			f("General", "bFirstPerson", firstPerson);
+			f("General", "bDebugLog", debugLog);
+			f("Blows", "bEnabled", hits);
+			f("Blows", "fChance", often);
+			f("Blows", "fSecondsBetween", gap);
+			f("Blows", "iOthers", others);
+			f("Blows", "bCreatures", creatures);
+			f("Blows", "fElsewhere", spread);
+			f("Blows", "bArmourProtects", armour);
+		f("Blows", "fWeaponReach", bladeReach);
+		f("Blows", "iMostScars", most);
+			f("Blows", "bFace", face);
+			f("Spells", "bEnabled", magic);
+			f("Spells", "bLarge", zones);
+			f("Gore", "iLevel", gore);
+			f("Gore", "bFace", goreFace);
+			f("Healing", "fSpeed", healing);
+			f("Healing", "bRealTime", realTime);
+			f("Healing", "iPermanent", permanent);
+			f("Care", "bPotionsClose", potions);
+			f("Care", "bFromInventory", fromBag);
+			f("Care", "iCareKey", careKey);
+		f("Kinds", "bCuts", cuts);
+		f("Kinds", "bBlunt", blunt);
+		f("Kinds", "bBeasts", beasts);
+		f("Kinds", "bGaping", gaping);
+		f("Kinds", "bBurns", burns);
+		f("Kinds", "bCold", cold);
+		f("Kinds", "bLightning", lightning);
+		f("Kinds", "bRot", rot);
+		f("Kinds", "bStrange", strange);
+		for (int g = 0; g < kGroups; ++g) {
+			constexpr const char* section[kGroups]{ "Me", "Followers", "People", "Beasts" };
+			f(section[g], "iOn", groups[g].on);
+			f(section[g], "iParts", groups[g].parts);
+			f(section[g], "iGore", groups[g].gore);
+			f(section[g], "iGoreFace", groups[g].goreFace);
+			f(section[g], "iWorst", groups[g].worst);
+		}
+		f("Malus", "bEnabled", malus);
+		f("Malus", "fStrength", malusStrength);
+			f("Test", "iSmallCutKey", smallKey);
+			f("Test", "iBigCutKey", bigKey);
+			f("Test", "iAgeKey", ageKey);
+			f("Test", "iClearKey", clearKey);
+		}
+
+		void Load()
+		{
+			Each([](const char* a_section, const char* a_key, auto& io) {
+				char b[64]{};
+				GetPrivateProfileStringA(a_section, a_key, "", b, sizeof(b), kPath);
+				if (!b[0])
+					return;
+				using T = std::remove_reference_t<decltype(io)>;
+				if constexpr (std::is_same_v<T, bool>)
+					io = std::strtol(b, nullptr, 0) != 0;
+				else if constexpr (std::is_same_v<T, int>)
+					io = static_cast<int>(std::strtol(b, nullptr, 0));
+				else
+					io = std::strtof(b, nullptr);
+			});
+			auto keep = [](float& io, float a_lo, float a_hi, float a_else) { io = std::isfinite(io) ? std::clamp(io, a_lo, a_hi) : a_else; };
+			keep(relief, 0.0f, 3.0f, 1.0f);
+			keep(often, 0.0f, 3.0f, 1.0f);
+			keep(gap, 0.0f, 600.0f, 0.3f);
+			keep(spread, 0.0f, 1.0f, 0.7f);
+			keep(healing, 0.0f, 20.0f, 1.0f);
+			keep(malusStrength, 0.0f, 2.0f, 1.0f);
+			keep(bladeReach, 0.0f, 60.0f, 20.0f);
+			most = std::clamp(most, 16, 128);
+			permanent = std::clamp(permanent, 0, 2);
+			gore = std::clamp(gore, 0, 3);
+			detail = std::clamp(detail, 1, 3);
+			others = std::clamp(others, 0, 2);
+			for (int g = 0; g < kGroups; ++g) {
+				auto& x = groups[g];
+				if (x.on < 0)
+					x.on = g == 0 ? 1 : g == 3 ? (creatures && others > 0) : others > 0;
+				if (x.parts < 0)
+					x.parts = face ? 127 : 126;
+				if (x.gore < 0)
+					x.gore = gore;
+				if (x.goreFace < 0)
+					x.goreFace = goreFace;
+				if (x.worst < 0)
+					x.worst = 2;
+				x.on = x.on != 0;
+				x.parts &= 127;
+				x.gore = std::clamp(x.gore, 0, 3);  // 0.9.14: 3 extreme
+				x.goreFace = x.goreFace != 0;
+				x.worst = std::clamp(x.worst, 0, 2);
+			}
+		}
+		const Group& For(int a_group) const { return groups[std::clamp(a_group, 0, kGroups - 1)]; }
+
+		bool Save()
+		{
+			bool ok = true;
+			Each([&](const char* a_section, const char* a_key, auto& io) {
+				using T = std::remove_reference_t<decltype(io)>;
+				std::string v;
+				if constexpr (std::is_same_v<T, bool>)
+					v = io ? "1" : "0";
+				else
+					v = std::format("{}", io);
+				ok = WritePrivateProfileStringA(a_section, a_key, v.c_str(), kPath) && ok;
+			});
+			return ok;
+		}
+	};
+}

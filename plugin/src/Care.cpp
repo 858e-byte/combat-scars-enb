@@ -1,0 +1,424 @@
+// Procedural Combat Scars - care: potions, bandages, balms, with the objects the game already has
+// Copyright (C) 2026 nozarashi001
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// No plugin, nothing taken from another mod: the objects are only recognised, by the list of ProceduralCombatScars_Care.ini. Those of
+// a mod that is not installed are passed over.
+#include "Care.h"
+
+#include "Scars.h"
+#include "Settings.h"
+
+#include <fstream>
+#include <mutex>
+#include <set>
+
+namespace PCS::Care
+{
+	namespace
+	{
+		struct Known
+		{
+			RE::TESBoundObject* form = nullptr;
+			bool                balm = false;
+			float               power = 1;
+		};
+		std::vector<Known> g_known;  // in the order of the file: the first carried is the first used
+
+		std::mutex          g_lock;
+		std::vector<Object> g_carried;
+
+		const char* T(const char* a_en, const char* a_fr) { return Scars::French() ? a_fr : a_en; }
+		void        Tell(const std::string& a_text) { RE::SendHUDMessage::ShowHUDMessage(a_text.c_str()); }
+
+		std::string Trim(std::string s)
+		{
+			const auto a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+			return a == s.npos ? "" : s.substr(a, b - a + 1);
+		}
+
+		// 0.9.11: "Plugin|0xID x3" -> the object and how many
+		std::pair<RE::TESForm*, int> FormAndCount(const std::string& a_text)
+		{
+			const std::string t = Trim(a_text);
+			const auto        bar = t.find('|');
+			if (bar == t.npos)
+				return { nullptr, 0 };
+			const auto id = static_cast<RE::FormID>(std::strtoul(t.c_str() + bar + 1, nullptr, 0));
+			int        n = 1;
+			if (const auto x = t.find_last_of("xX"); x != t.npos && x > bar + 3 && t.find("0x", x - 1) != x - 1)
+				n = (std::max)(1, static_cast<int>(std::strtol(t.c_str() + x + 1, nullptr, 10)));
+			auto* data = RE::TESDataHandler::GetSingleton();
+			return { data ? data->LookupForm(id, Trim(t.substr(0, bar))) : nullptr, n };
+		}
+
+		// 0.9.11: a recipe made while the game runs (no plugin): "made x2 @ bench keyword : needed x1, needed x2". It makes an object
+		// the game has, so nothing of it needs to be in a save; made again at each start
+		bool AddRecipe(const std::string& a_line)
+		{
+			const auto at = a_line.find('@'), colon = a_line.find(':', at == a_line.npos ? 0 : at);
+			if (at == a_line.npos || colon == a_line.npos)
+				return false;
+			const auto [made, count] = FormAndCount(a_line.substr(0, at));
+			const auto [bench, one] = FormAndCount(a_line.substr(at + 1, colon - at - 1));
+			auto* object = made ? made->As<RE::TESBoundObject>() : nullptr;
+			auto* keyword = bench ? bench->As<RE::BGSKeyword>() : nullptr;
+			auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::BGSConstructibleObject>();
+			if (!object || !keyword || !factory)
+				return false;
+			std::vector<std::pair<RE::TESBoundObject*, int>> needs;
+			for (std::size_t from = colon + 1; from <= a_line.size();) {
+				const auto comma = (std::min)(a_line.find(',', from), a_line.size());
+				const auto [what, n] = FormAndCount(a_line.substr(from, comma - from));
+				auto* thing = what ? what->As<RE::TESBoundObject>() : nullptr;
+				if (!thing)
+					return false;
+				needs.emplace_back(thing, n);
+				from = comma + 1;
+			}
+			auto* recipe = factory->Create();
+			if (!recipe || needs.empty())
+				return false;
+			recipe->createdItem = object;
+			recipe->data.numConstructed = static_cast<std::uint16_t>(count);
+			recipe->benchKeyword = keyword;
+			for (auto& [thing, n] : needs)
+				recipe->requiredItems.AddObjectToContainer(thing, n, nullptr);
+			RE::TESDataHandler::GetSingleton()->GetFormArray<RE::BGSConstructibleObject>().push_back(recipe);
+			return true;
+		}
+
+		// 0.9.11: what merchants sell, put in their chests (their base containers, in memory: filled again at each restock, kept in no save)
+		int AddToMerchants(const std::vector<std::string>& a_lines)
+		{
+			auto* data = RE::TESDataHandler::GetSingleton();
+			if (!data || a_lines.empty())
+				return 0;
+			const auto kw = [&](RE::FormID a_id) { return data->LookupForm(a_id, "Skyrim.esm"); };
+			auto *ingredient = kw(0x8CDEB), *potion = kw(0x8CDEC), *food = kw(0x8CDEA), *weapon = kw(0x8F958), *armour = kw(0x8F959);
+			std::set<RE::TESObjectCONT*> done[3];
+			int                          added = 0;
+			for (auto* faction : data->GetFormArray<RE::TESFaction>()) {
+				if (!faction || !faction->IsVendor() || !faction->vendorData.merchantContainer)
+					continue;
+				auto* base = faction->vendorData.merchantContainer->GetBaseObject();
+				auto* chest = base ? base->As<RE::TESObjectCONT>() : nullptr;
+				if (!chest)
+					continue;
+				auto*      list = faction->vendorData.vendorSellBuyList;
+				const auto has = [&](RE::TESForm* a_k) { return list && a_k && list->HasForm(a_k); };
+				const bool all = !list || faction->vendorData.vendorValues.notBuySell;
+				// 0 general goods, 1 apothecary, 2 innkeeper
+				const int kind = all ? 0 : has(ingredient) && has(potion) ? 1 : has(food) && !has(weapon) && !has(armour) ? 2 : -1;
+				if (kind < 0 || !done[kind].insert(chest).second)
+					continue;
+				for (auto& l : a_lines) {
+					const auto at = l.find('@');
+					if (at == l.npos)
+						continue;
+					const auto who = Trim(l.substr(at + 1));
+					if (!(who == "all" || (who == "general" && kind == 0) || (who == "apothecary" && kind == 1) || (who == "inn" && kind == 2)))
+						continue;
+					const auto [what, n] = FormAndCount(l.substr(0, at));
+					if (auto* thing = what ? what->As<RE::TESBoundObject>() : nullptr) {
+						chest->AddObjectToContainer(thing, n, nullptr);
+						++added;
+					}
+				}
+			}
+			return added;
+		}
+
+		void Read()
+		{
+			std::ifstream in("Data\\SKSE\\Plugins\\ProceduralCombatScarsENB_Care.ini");
+			auto*         data = RE::TESDataHandler::GetSingleton();
+			std::string   line;
+			int           section = -1, absent = 0, recipes = 0, bad = 0;
+			std::vector<std::string> sold;
+			while (data && std::getline(in, line)) {
+				if (line.starts_with("\xEF\xBB\xBF"))
+					line.erase(0, 3);
+				line = Trim(line.substr(0, line.find(';')));
+				if (line.empty())
+					continue;
+				if (line[0] == '[') {
+					section = line == "[Bandages]" ? 0 : line == "[Balms]" ? 1 : line == "[Recipes]" ? 2 : line == "[Merchants]" ? 3 : -1;
+					continue;
+				}
+				if (section == 2) {
+					(AddRecipe(line) ? recipes : bad)++;
+					continue;
+				}
+				if (section == 3) {
+					sold.push_back(line);
+					continue;
+				}
+				const auto bar = line.find('|'), eq = line.find('=');
+				if (section < 0 || bar == line.npos || (eq != line.npos && eq < bar))
+					continue;
+				const auto  file = Trim(line.substr(0, bar));
+				const auto  id = static_cast<RE::FormID>(std::strtoul(line.c_str() + bar + 1, nullptr, 0));
+				const float power = eq == line.npos ? 0.0f : std::strtof(line.c_str() + eq + 1, nullptr);
+				auto*       form = data->LookupForm(id, file);
+				auto*       object = form ? form->As<RE::TESBoundObject>() : nullptr;
+				if (!object) {
+					++absent;
+					continue;
+				}
+				g_known.push_back({ object, section == 1, std::isfinite(power) && power > 0.0f ? std::clamp(power, 0.05f, 3.0f) : section ? 0.25f : 1.0f });
+			}
+			logger::info("care: {} object(s) known, {} not in this game", g_known.size(), absent);
+			logger::info("care: {} recipe(s) made ({} not understood or not in this game), {} object(s) put in merchants' chests", recipes, bad, AddToMerchants(sold));
+		}
+
+		void Count()  // main thread
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player)
+				return;
+			const auto          all = player->GetInventoryCounts([](RE::TESBoundObject& o) { return std::ranges::any_of(g_known, [&](const Known& k) { return k.form == &o; }); });
+			std::vector<Object> list;
+			for (auto& k : g_known)
+				if (const auto it = all.find(k.form); it != all.end() && it->second > 0)
+					list.push_back({ k.form->GetName(), k.balm, k.power, it->second });
+			std::scoped_lock l(g_lock);
+			g_carried = std::move(list);
+		}
+
+		const Known* First(bool a_balm)  // the first carried
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player)
+				return nullptr;
+			const auto all = player->GetInventoryCounts([](RE::TESBoundObject& o) { return std::ranges::any_of(g_known, [&](const Known& k) { return k.form == &o; }); });
+			for (auto& k : g_known)
+				if (k.balm == a_balm)
+					if (const auto it = all.find(k.form); it != all.end() && it->second > 0)
+						return &k;
+			return nullptr;
+		}
+
+		void Say(int a_done, bool a_balm, const char* a_with)
+		{
+			Tell(std::format("{} ({})", a_done == 2 ? T("The mark is gone", "La marque a disparu") : a_balm ? T("The mark fades a little", "La marque s'atténue") : T("Wound bandaged", "Plaie bandée"), a_with));
+		}
+
+		bool Busy()
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player || player->IsDead())
+				return true;
+			if (!player->IsInCombat())
+				return false;
+			Tell(T("Not in a fight", "Pas en plein combat"));
+			return true;
+		}
+
+		bool Use(std::uint32_t a_mark, bool a_balm)
+		{
+			const auto* with = First(a_balm);
+			if (!with || !a_mark)
+				return false;
+			const int done = Scars::Treat(a_mark, a_balm, with->power);
+			if (!done)
+				return false;
+			RE::PlayerCharacter::GetSingleton()->RemoveItem(with->form, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+			RE::PlaySound(a_balm ? "ITMPotionUse" : "ITMClothingUpSD");
+			Say(done, a_balm, with->form->GetName());
+			Count();
+			return true;
+		}
+
+		// a healing potion, a healing spell, a follower's: all come as an effect that gives health back
+		class HealSink : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
+		{
+		public:
+			static HealSink* Get()
+			{
+				static HealSink s;
+				return &s;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_event, RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
+			{
+				if (!a_event || !a_event->target || !a_event->target->IsPlayerRef() || !Settings::Get().potions)
+					return RE::BSEventNotifyControl::kContinue;
+				auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(a_event->magicEffect);
+				using E = RE::EffectArchetypes::ArchetypeID;
+				if (!effect || effect->IsHostile() || effect->IsDetrimental() || effect->data.primaryAV != RE::ActorValue::kHealth || effect->data.archetype != E::kValueModifier)
+					return RE::BSEventNotifyControl::kContinue;
+				SKSE::GetTaskInterface()->AddTask([what = a_event->magicEffect]() {
+					static std::chrono::steady_clock::time_point last{};
+					const auto                                   now = std::chrono::steady_clock::now();
+					if (now - last < 1500ms)
+						return;  // a spell held on comes many times a second
+					last = now;
+					auto* player = RE::PlayerCharacter::GetSingleton();
+					float points = 25.0f;  // already over: an ordinary one
+					if (auto* list = player ? player->AsMagicTarget()->GetActiveEffectList() : nullptr)
+						for (auto* e : *list)
+							if (e && e->GetBaseObject() && e->GetBaseObject()->GetFormID() == what && std::isfinite(e->magnitude))
+								points = (std::max)(points, std::fabs(e->magnitude) * std::clamp(e->duration, 1.0f, 10.0f));
+					Scars::Close(points);
+				});
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+
+		// what was just eaten or drunk, and is gone from the bag already: on the worst wound. Told twice (the menu, the game): once only
+		void Taken(RE::FormID a_what)
+		{
+			static RE::FormID                            was = 0;
+			static std::chrono::steady_clock::time_point when{};
+			const auto                                   now = std::chrono::steady_clock::now();
+			if (a_what == was && now - when < 400ms)
+				return;
+			was = a_what;
+			when = now;
+			const auto it = std::ranges::find_if(g_known, [&](const Known& k) { return k.form->GetFormID() == a_what; });
+			if (it == g_known.end())
+				return;
+			if (const int done = Scars::Treat(Scars::Worst(it->balm), it->balm, it->power)) {
+				Say(done, it->balm, it->form->GetName());
+				return;
+			}
+			// 0.9.11: said, not silent (0.9.10's test: honey eaten on open wounds, nothing seen, nothing in the log)
+			logger::info("care: {} eaten, nothing it can treat now", it->form->GetName());
+			Tell(it->balm ? T("Nothing for a balm now: it goes on a scab or a mark, not on an open wound, and once every half day", "Rien pour un baume : il va sur une croûte ou une marque, pas sur une plaie ouverte, et une fois par demi-journée") :
+			                T("No wound to bandage", "Aucune plaie à bander"));
+		}
+
+		// a bandage chosen in the inventory: the game does nothing with such an object, we put it on
+		void Chosen(RE::FormID a_what)
+		{
+			const auto it = std::ranges::find_if(g_known, [&](const Known& k) { return k.form->GetFormID() == a_what; });
+			auto*      player = RE::PlayerCharacter::GetSingleton();
+			if (it == g_known.end() || !player || Busy())
+				return;
+			const auto mark = Scars::Worst(it->balm);
+			const int  done = mark ? Scars::Treat(mark, it->balm, it->power) : 0;
+			if (!done)
+				return Tell(it->balm ? T("No mark to put it on now", "Aucune marque à soigner pour l'instant") : T("No wound to bandage", "Aucune plaie à bander"));
+			player->RemoveItem(it->form, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+			RE::PlaySound("ITMClothingUpSD");
+			Say(done, it->balm, it->form->GetName());
+			RE::SendUIMessage::SendInventoryUpdateMessage(player, it->form);
+		}
+
+		// the inventory tells the game which line was chosen ("ItemSelect"): mouse, keyboard and gamepad alike, SkyUI or not
+		using Told = RE::FxDelegateHandler::CallbackFn;
+		Told* g_select = nullptr;
+		void  OnSelect(const RE::FxDelegateArgs& a_args)
+		{
+			RE::FormID what = 0;
+			bool       eaten = false;
+			if (auto* menu = static_cast<RE::InventoryMenu*>(a_args.GetHandler()); menu && Settings::Get().fromBag) {
+				auto* list = menu->GetRuntimeData().itemList;
+				auto* item = list ? list->GetSelectedItem() : nullptr;
+				auto* object = item && item->data.objDesc ? item->data.objDesc->object : nullptr;
+				if (object && std::ranges::any_of(g_known, [&](const Known& k) { return k.form == object; })) {
+					what = object->GetFormID();
+					eaten = object->Is(RE::FormType::AlchemyItem) || object->Is(RE::FormType::Ingredient);
+				}
+			}
+			if (g_select)
+				g_select(a_args);
+			if (what)
+				SKSE::GetTaskInterface()->AddTask([what, eaten]() { eaten ? Taken(what) : Chosen(what); });
+		}
+		struct Between : RE::FxDelegateHandler::CallbackProcessor
+		{
+			RE::FxDelegateHandler::CallbackProcessor* to = nullptr;
+			void                                      Process(const RE::GString& a_name, Told* a_fn) override
+			{
+				if (std::string_view(a_name.c_str()) == "ItemSelect" && a_fn != OnSelect) {
+					g_select = a_fn;
+					a_fn = OnSelect;
+				}
+				to->Process(a_name, a_fn);
+			}
+		};
+		struct AcceptHook
+		{
+			static void thunk(RE::InventoryMenu* a_this, RE::FxDelegateHandler::CallbackProcessor* a_to)
+			{
+				Between b;
+				b.to = a_to;
+				func(a_this, &b);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		// a poultice drunk from elsewhere (favourites, a hotkey): a potion of the list, not a food
+		class UseSink : public RE::BSTEventSink<RE::TESEquipEvent>
+		{
+		public:
+			static UseSink* Get()
+			{
+				static UseSink s;
+				return &s;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent* a_event, RE::BSTEventSource<RE::TESEquipEvent>*) override
+			{
+				if (!a_event || !a_event->equipped || !a_event->actor || !a_event->actor->IsPlayerRef())
+					return RE::BSEventNotifyControl::kContinue;
+				const auto it = std::ranges::find_if(g_known, [&](const Known& k) { return k.form->GetFormID() == a_event->baseObject; });
+				auto*      drunk = it != g_known.end() ? it->form->As<RE::AlchemyItem>() : nullptr;
+				if (!drunk || drunk->IsFood())
+					return RE::BSEventNotifyControl::kContinue;
+				SKSE::GetTaskInterface()->AddTask([what = a_event->baseObject]() { Taken(what); });
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+	}
+
+	void Connect()
+	{
+		Read();
+		REL::Relocation<std::uintptr_t> vtbl{ RE::InventoryMenu::VTABLE[0] };
+		AcceptHook::func = vtbl.write_vfunc(0x1, AcceptHook::thunk);
+		if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
+			events->AddEventSink<RE::TESMagicEffectApplyEvent>(HealSink::Get());
+			events->AddEventSink<RE::TESEquipEvent>(UseSink::Get());
+		}
+	}
+
+	void Worst()
+	{
+		if (Busy())
+			return;
+		const auto wound = Scars::Worst(false), mark = Scars::Worst(true);
+		if (Use(wound, false) || Use(mark, true))
+			return;
+		Tell(!wound && !mark ? T("Nothing to treat now", "Rien à soigner pour l'instant") : T("No bandage or balm for it (linen wrap, honey, troll fat...)", "Ni bandage ni baume (toile de lin, miel, graisse de troll...)"));
+	}
+
+	void Treat(std::uint32_t a_mark, bool a_balm)
+	{
+		if (!Busy() && !Use(a_mark, a_balm))
+			Tell(a_balm ? T("No balm, or not on this one now", "Pas de baume, ou pas sur celle-ci maintenant") : T("No bandage, or not on this one now", "Pas de bandage, ou pas sur celle-ci maintenant"));
+	}
+
+	void GiveForTest()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player)
+			return;
+		for (const bool balm : { false, true })
+			if (const auto it = std::ranges::find(g_known, balm, &Known::balm); it != g_known.end()) {
+				player->AddObjectToContainer(it->form, nullptr, 2, nullptr);
+				RE::SendUIMessage::SendInventoryUpdateMessage(player, it->form);
+			}
+		SKSE::GetTaskInterface()->AddTask(Count);
+	}
+
+	std::vector<Object> Carried()
+	{
+		static std::atomic<std::int64_t> last{ 0 };
+		const auto                       now = std::chrono::steady_clock::now().time_since_epoch() / 1s;
+		if (last.exchange(now) != now)
+			SKSE::GetTaskInterface()->AddTask(Count);
+		std::scoped_lock l(g_lock);
+		return g_carried;
+	}
+}

@@ -1,0 +1,91 @@
+// Procedural Combat Scars - the player's scars: made, followed, shown, saved
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "Magic.h"
+#include "Rules.h"
+
+namespace PCS::Scars
+{
+	inline constexpr int kPlaces = 8;          // the test places: 0..4 small cuts, 5..7 big ones
+	const char*          PlaceName(int a_place);  // in the game's language
+	bool                 French();
+
+	// main thread only
+	struct Strike  // one blow on the player, in the world
+	{
+		Rules::Blow  blow;
+		RE::NiPoint3 at, in, swing, toward, blade, hand;  // where, the way in, the way the weapon moved (zero: not known), the attacker's side
+		RE::FormID   who = 0;                // who is struck; 0: the player
+		bool         placed = false;         // `at` is known
+		bool         test = false;           // the menu's: no luck, no wait
+		bool         head = false;           // the menu's: on the head
+		bool         left = false;           // struck with the left hand
+		float        angle = 1000;           // the menu's: degrees from the level (1000: not told)
+		int          part = 0;               // Rules::Part: only there (0: where it struck)
+		int          face = -1;              // the menu's: that wound of the face (Rules::kFace)
+		bool         measured = false;       // `swing` was seen, not guessed: the weapon's way can be followed to the skin
+		bool         sure = false;           // no luck asked (a beast of fire always burns)
+		bool         extra = false;          // the second wound of a blow
+		int          gore = -1;              // the menu's: that one (TestGore)
+		std::uint32_t hint = 0;              // 0.9.8: the kind of beast (Rules::HintOf)
+		std::uint32_t more = 0;              // 0.9.8, the menu's: that wound of the catalogue (Rules::kSerrated...)
+	};
+	void Take(const Strike& a_s);
+	bool BeastWithSkin(RE::Actor* a_actor);  // 0.9.10: an animal or a monster with a hide to mark (bCreatures)
+	struct Spell
+	{
+		Magic::Cast  cast;
+		RE::FormID   who = 0;
+		RE::NiPoint3 at, toward;  // where it landed, the side it came from (world)
+		bool         placed = false, test = false, head = false;
+		std::uint32_t onto = 0;  // on that mark: the element of the beast that made it
+	};
+	std::uint32_t Newest();  // the id of the last mark made
+	bool          Reached(RE::FormID a_who, std::uint32_t a_id);  // that mark of that one opened the skin (not a bruise under an armour)
+	void Cast(const Spell& a_s);
+	void TestSpell(int a_family, bool a_large, bool a_head);  // the menu's
+	void TestGore(int a_what, bool a_head);  // the menu's: 0 torn skin, 1 open to the bone, 2 split face, 3 split ear, 4 gouged, 5 flap, 6 muscle bare
+	void TestFace(int a_wound);  // the menu's: Rules::kFace
+	void TestMore(std::uint32_t a_kind);  // the menu's: one of the catalogue's wounds (0.9.8)
+	void TestBlow(int a_weapon, int a_part, float a_angle);  // the menu's: a strong blow of that weapon, from the front, somewhere on the bare skin, or on the head
+	void SetFate(std::uint32_t a_id, std::uint32_t a_fate);  // Rules::Fate
+
+	void Make(int a_place);
+	void TestSmall();  // the next small one
+	void TestBig();    // the next big one
+	void NextAge();    // all of them: fresh, scab, pink, healed, and fresh again
+	void SetAge(std::uint32_t a_id, float a_age);  // 0 fresh .. 3 healed; id 0: all
+	void SetRealTime(bool a_real);                 // the pace of healing
+	void Remove(std::uint32_t a_id);               // id 0: all
+	void Tick();                                   // about once a second
+	void Forget();                                 // a new game, a load: everyone's
+	void ForgetOthers();
+	bool Known(RE::FormID a_who);                  // has scars already, or there is room for one more
+	void Clear();                                  // a new game, a load: forgotten, nothing said
+	void Rebuild();                                // where each scar is now, on every skin shown
+
+	// care (Care.cpp)
+	std::uint32_t Worst(bool a_balm);                                   // the one that needs a bandage, or a balm, the most; 0: none
+	int           Treat(std::uint32_t a_id, bool a_balm, float a_power);  // 0 not possible, 1 done, 2 done and the mark is gone
+	void          Close(float a_points);                                // a potion, a healing spell
+
+	struct View  // for the menu (any thread)
+	{
+		std::uint32_t id = 0;
+		int           place = 0, weapon = -1, family = -1;
+		std::uint32_t level = 0, fate = 0, shape = 0;
+		bool          stays = false, head = false;
+		float         strength = 1;
+		float         age = 0;
+		int           part = 0;  // Rules::Part
+		bool          bandaged = false;
+		float         care = 0;
+		Rules::No     bandage = Rules::No::kFine, balm = Rules::No::kFine;
+		int           skins = 0;  // on how many skins it shows now
+	};
+	std::vector<View> List();
+
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc);
+}

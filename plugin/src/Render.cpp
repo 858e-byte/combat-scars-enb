@@ -90,6 +90,34 @@ namespace PCS::Render
 			return std::vector<char>(std::istreambuf_iterator<char>(in), {});
 		}
 
+		// 0.2.1: ENBSeries, if it is there: its d3d11.dll exports these (its SDK, enbseries.h). It wraps the game's Direct3D: the device
+		// and contexts we get go through it
+		void TellEnb()
+		{
+			auto* d3d = GetModuleHandleW(L"d3d11.dll");
+			using Get = long (*)();
+			const auto version = d3d ? reinterpret_cast<Get>(GetProcAddress(d3d, "ENBGetVersion")) : nullptr;
+			const auto sdk = d3d ? reinterpret_cast<Get>(GetProcAddress(d3d, "ENBGetSDKVersion")) : nullptr;
+			if (version) {
+				const long v = version(), k = sdk ? sdk() : 0;
+				logger::info("enb: ENBSeries {}.{:03} found (SDK {}.{:02}): the game's Direct3D goes through it", v / 1000, v % 1000, k / 1000, k % 1000);
+			} else
+				logger::info("enb: no ENBSeries (the game's own Direct3D): the scars show the same way, through the skin's textures");
+		}
+
+		// 0.2.1: a painting or a merging not done: said (the first ones, then one in a hundred), and what was recorded thrown away, or the
+		// next list would carry it
+		void Failed(const char* a_what, HRESULT a_hr)
+		{
+			static std::atomic<int> n{ 0 };
+			if (const int i = ++n; i <= 8 || i % 100 == 0)
+				logger::warn("render: {} not done ({}{}), {} time(s)", a_what, a_hr == S_OK ? "drawing refused" : "FinishCommandList failed, ",
+					a_hr == S_OK ? std::string() : std::format("0x{:08X}", static_cast<std::uint32_t>(a_hr)), i);
+			ComPtr<ID3D11CommandList> junk;
+			if (g_aside)
+				g_aside->FinishCommandList(FALSE, &junk);
+		}
+
 		// main thread: all that painting needs. The noise is worked out aside, a second or two after the start
 		bool Ready()
 		{
@@ -115,6 +143,7 @@ namespace PCS::Render
 						File("Merge_specular.cso"), File("Merge_fur.cso") }))
 				why = "FAILED: the merging shaders (Data\\Shaders\\PCS\\Merge_*.cso)";
 			g_d3dFailed = !g_painter.Ok();
+			TellEnb();
 			logger::info("render: painter {}", why);
 			return !g_d3dFailed;
 		}
@@ -208,9 +237,17 @@ namespace PCS::Render
 			io_to = g_painter.Make(side);
 			a_where = {};
 		}
-		ComPtr<ID3D11CommandList> list;
-		if (!io_to || !g_painter.Paint(g_aside.Get(), *io_loaded, a_data, *io_to, a_where, &a_mesh, o_share) || FAILED(g_aside->FinishCommandList(FALSE, &list)))
+		if (!io_to)
 			return false;
+		ComPtr<ID3D11CommandList> list;
+		if (!g_painter.Paint(g_aside.Get(), *io_loaded, a_data, *io_to, a_where, &a_mesh, o_share)) {
+			Failed("a painting", S_OK);
+			return false;
+		}
+		if (const HRESULT hr = g_aside->FinishCommandList(FALSE, &list); FAILED(hr)) {
+			Failed("a painting", hr);
+			return false;
+		}
 		std::scoped_lock l(g_lock);
 		g_due.push_back(std::move(list));
 		g_some.store(true, std::memory_order_release);
@@ -238,8 +275,14 @@ namespace PCS::Render
 			!same(to->specular, !tattoo && a_s.modelSpace ? a_s.specular : nullptr, true))
 			to = std::make_shared<Merge::Merged>();
 		ComPtr<ID3D11CommandList> list;
-		if (!g_merger.Run(g_aside.Get(), *a_g, *a_scars, a_s, *to) || FAILED(g_aside->FinishCommandList(FALSE, &list)))
+		if (!g_merger.Run(g_aside.Get(), *a_g, *a_scars, a_s, *to)) {
+			Failed("a merging", S_OK);
 			return false;
+		}
+		if (const HRESULT hr = g_aside->FinishCommandList(FALSE, &list); FAILED(hr)) {
+			Failed("a merging", hr);
+			return false;
+		}
 		to->source[0] = a_s.colour;
 		to->source[1] = tattoo ? nullptr : a_s.normal;
 		to->source[2] = !tattoo && a_s.modelSpace ? a_s.specular : nullptr;

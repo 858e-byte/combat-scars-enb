@@ -126,7 +126,7 @@ float PCS_Wrap(float3 mp, float4 P, float4 A, float4 N, float4 S, inout float io
 		const float  s1 = min(sw - abs(at.x - size.x * 0.55), reach + fray - abs(at.y)), s2 = min(sw - abs(at.x + size.x * 0.55), reach + fray - abs(at.y));
 		const float  strip = max(s1, s2) + 0.3 * rag;
 		gauze = smoothstep(-0.04, 0.04, pad) * (1.0 - smoothstep(-0.04, 0.04, strip));
-		edge = max(pad, strip) * smoothstep(4.0, 3.0, abs(dot(d, N.xyz))) - (abs(dot(d, N.xyz)) > 4.0 ? 9.0 : 0.0);
+		edge = max(pad, strip) - 9.0 * smoothstep(3.0, 4.0, abs(dot(d, N.xyz)));   // 0.9.29: multiplied, it came near 0 far from the pad too: its shadow ran over the whole body in grey lines
 		along = at.x;
 		across = at.y;
 		const float onStrip = smoothstep(-0.04, 0.04, strip);

@@ -2452,7 +2452,7 @@ namespace PCS::Scars
 					if (where.at.empty())
 						where.all = true;
 				}
-				if (Render::Paint(*k.mesh, k.loaded, d, mine ? 512 << detail : 1024, mine ? (detail == 3 ? 34.0f : detail == 2 ? 17.0f : 9.0f) : 9.0f, k.skin, where, &part)) {
+				if (Render::Paint(k.mesh, k.loaded, d, mine ? 512 << detail : 1024, mine ? (detail == 3 ? 34.0f : detail == 2 ? 17.0f : 9.0f) : 9.0f, k.skin, where, &part)) {
 					k.painted = now;
 					k.under = under;
 					k.loadedOf = k.mesh.get();

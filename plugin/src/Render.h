@@ -28,7 +28,7 @@ namespace PCS::Render
 	void LogStats();
 
 	// main thread. Paints the scars of a skin, into io_to when it has the right size. False: not ready yet (the game starts), ask again
-	bool Paint(const Skin::Mesh& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to, Bake::Area a_where = {}, float* o_share = nullptr);
+	bool Paint(const std::shared_ptr<const Skin::Mesh>& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to, Bake::Area a_where = {}, float* o_share = nullptr);
 
 	// ENB edition, main thread, after Paint: the skin's colour and normal (as the game holds them; its specular map) with the scars of
 	// a_scars, into io (a new one when their sizes change: the one drawn now is left as it is). False: not ready, or not done

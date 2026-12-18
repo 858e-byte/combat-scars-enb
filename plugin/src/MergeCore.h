@@ -127,33 +127,44 @@ namespace PCS::Merge
 		bool Ok() const { return _ok; }
 
 		// a skin's colour and normal (as the game holds them; and its specular map) with the scars of a_scars, into io (made or remade to
-		// their sizes)
+		// their sizes). 0.2.2: in two steps, as the plugin does it: Prepare (the copies made, on any thread: the device only), then Draw
+		// (on the context that draws)
 		bool Run(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Bake::Target& a_scars, const Sources& a_s, Merged& io) const
+		{
+			return Prepare(a_s, io) && Draw(a_ctx, a_g, a_scars, a_s, io);
+		}
+
+		bool Prepare(const Sources& a_s, Merged& io) const
 		{
 			const bool tattoo = a_s.kind == Kind::kOverlay;
 			if (!_ok || !a_s.colour || (!tattoo && !a_s.normal))
 				return false;
-			struct One
-			{
-				Copy*                     to;
-				ID3D11ShaderResourceView* source;
-				ID3D11PixelShader*        ps;
-				UINT                      w = 0, h = 0;
-				DXGI_FORMAT               f{};
-				float                     lod = 0;
-			};
-			std::vector<One> all{ { &io.colour, a_s.colour, a_s.kind == Kind::kFur ? _fur.Get() : _colour.Get() } };
-			if (!tattoo)
-				all.push_back({ &io.normal, a_s.normal, a_s.modelSpace ? _msn.Get() : _tangent.Get() });
-			else
+			if (tattoo)
 				io.normal = {};
-			if (!tattoo && a_s.modelSpace && a_s.specular)
-				all.push_back({ &io.specular, a_s.specular, _specular.Get() });
-			else
+			if (tattoo || !a_s.modelSpace || !a_s.specular)
 				io.specular = {};
-			for (auto& o : all)
-				if (!Plan(o.source, a_s.most, o.to == &io.specular, o.w, o.h, o.f, o.lod) || !Fit(*o.to, o.w, o.h, o.f))
+			for (auto& o : Plans(a_s, io)) {
+				UINT        w = 0, h = 0;
+				DXGI_FORMAT f{};
+				float       lod = 0;
+				if (!Plan(o.source, a_s.most, o.to == &io.specular, w, h, f, lod) || !Fit(const_cast<Copy&>(*o.to), w, h, f))
 					return false;
+			}
+			return true;
+		}
+
+		bool Draw(ID3D11DeviceContext* a_ctx, const Bake::Geometry& a_g, const Bake::Target& a_scars, const Sources& a_s, const Merged& io) const
+		{
+			const bool tattoo = a_s.kind == Kind::kOverlay;
+			if (!_ok || !a_s.colour || (!tattoo && !a_s.normal))
+				return false;
+			auto all = Plans(a_s, io);
+			for (auto& o : all) {
+				UINT        w = 0, h = 0;
+				DXGI_FORMAT f{};
+				if (!Plan(o.source, a_s.most, o.to == &io.specular, w, h, f, o.lod) || !o.to->texture || o.to->width != w || o.to->height != h)
+					return false;  // its skin changed meanwhile: the next pass makes it again
+			}
 			a_ctx->OMSetBlendState(_blend.Get(), nullptr, 0xFFFFFFFF);
 			a_ctx->OMSetDepthStencilState(_depth.Get(), 0);
 			a_ctx->RSSetState(_raster.Get());
@@ -186,6 +197,25 @@ namespace PCS::Merge
 		}
 
 	private:
+		struct One
+		{
+			const Copy*               to;
+			ID3D11ShaderResourceView* source;
+			ID3D11PixelShader*        ps;
+			float                     lod = 0;
+		};
+		// what is merged, and with which shader: the colour; a skin's normal; a model-space body's specular map
+		std::vector<One> Plans(const Sources& a_s, const Merged& io) const
+		{
+			const bool       tattoo = a_s.kind == Kind::kOverlay;
+			std::vector<One> all{ { &io.colour, a_s.colour, a_s.kind == Kind::kFur ? _fur.Get() : _colour.Get() } };
+			if (!tattoo)
+				all.push_back({ &io.normal, a_s.normal, a_s.modelSpace ? _msn.Get() : _tangent.Get() });
+			if (!tattoo && a_s.modelSpace && a_s.specular)
+				all.push_back({ &io.specular, a_s.specular, _specular.Get() });
+			return all;
+		}
+
 		bool Fit(Copy& io, UINT a_w, UINT a_h, DXGI_FORMAT a_f) const
 		{
 			if (io.texture && io.width == a_w && io.height == a_h && io.format == a_f)

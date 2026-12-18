@@ -2,15 +2,19 @@
 // Copyright (C) 2026 nozarashi001
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The scars are painted on the main thread's side into a deferred context (BakeCore.h); the render thread runs that list once, with its
-// own state put back after. Then, after BSLightingShader::SetupGeometry has set a draw up, a skin with scars gets its three textures in
-// t122 to t124; every other draw gets the slots emptied, so the shader reads 0 there and does nothing. t121 is Procedural Armor Destruction's.
+// ENB edition 0.2.2: the main thread makes what is needed (textures, buffers: the device only) and queues the drawing; the render thread
+// draws it on the game's own context, in BSLightingShader::SetupGeometry, every state it touches put back after. Up to the 0.2.1 it was
+// recorded in a deferred context and played with ExecuteCommandList: under ENB (which wraps the game's Direct3D) the game crashed in its
+// d3d11.dll when the first scar was painted (a tester's crash log, 18/12/2026). Then a skin with scars is drawn with copies of its own
+// textures, the scars in them, in place of its own (t0 to t2).
 #include "Render.h"
 
 #include "FernCore.h"
 #include "NoiseCore.h"
+#include "SavedCore.h"
 
 #include <fstream>
+#include <functional>
 #include <future>
 #include <mutex>
 
@@ -23,10 +27,11 @@ namespace PCS::Render
 		using Bake::ComPtr;
 		Bake::Painter                          g_painter;
 		Merge::Merger                          g_merger;   // ENB edition
-		ComPtr<ID3D11DeviceContext>            g_aside;  // deferred: what is to be painted
+		using Job = std::function<void(ID3D11DeviceContext*)>;
 		std::mutex                             g_lock;
-		std::vector<ComPtr<ID3D11CommandList>> g_due;
+		std::vector<Job>                       g_due;      // what is to be drawn, in order: the paintings, then the mergings made of them
 		std::atomic<bool>                      g_some{ false };
+		std::mutex                             g_painting;  // the painter's own textures for each size: made on the main thread, used on the render thread
 		std::atomic<int>                       g_painted{ 0 };
 		bool                                   g_d3dFailed = false;
 		struct Swap  // render thread only: what is in the renderer's record in place of the skin's own
@@ -105,18 +110,21 @@ namespace PCS::Render
 				logger::info("enb: no ENBSeries (the game's own Direct3D): the scars show the same way, through the skin's textures");
 		}
 
-		// 0.2.1: a painting or a merging not done: said (the first ones, then one in a hundred), and what was recorded thrown away, or the
-		// next list would carry it
-		void Failed(const char* a_what, HRESULT a_hr)
+		// 0.2.1: a painting or a merging not done: said (the first ones, then one in a hundred)
+		void Failed(const char* a_what, const char* a_why)
 		{
 			static std::atomic<int> n{ 0 };
 			if (const int i = ++n; i <= 8 || i % 100 == 0)
-				logger::warn("render: {} not done ({}{}), {} time(s)", a_what, a_hr == S_OK ? "drawing refused" : "FinishCommandList failed, ",
-					a_hr == S_OK ? std::string() : std::format("0x{:08X}", static_cast<std::uint32_t>(a_hr)), i);
-			ComPtr<ID3D11CommandList> junk;
-			if (g_aside)
-				g_aside->FinishCommandList(FALSE, &junk);
+				logger::warn("render: {} not done ({}), {} time(s)", a_what, a_why, i);
 		}
+
+		void Queue(Job a_job)
+		{
+			std::scoped_lock l(g_lock);
+			g_due.push_back(std::move(a_job));
+			g_some.store(true, std::memory_order_release);
+		}
+
 
 		// main thread: all that painting needs. The noise is worked out aside, a second or two after the start
 		bool Ready()
@@ -135,8 +143,6 @@ namespace PCS::Render
 				why = "FAILED: Data\\Shaders\\PCS\\Bake_*.cso not found";
 			else if (!MakeTexture(device, t.noise, 2, DXGI_FORMAT_R16G16_UNORM, &g_noiseViews[0]) || !MakeTexture(device, t.points, 4, DXGI_FORMAT_R16G16B16A16_UNORM, &g_noiseViews[1]) || !MakeFern(device, g_fern.get(), &g_noiseViews[2]))
 				why = "FAILED: no noise";
-			else if (FAILED(device->CreateDeferredContext(0, &g_aside)))
-				why = "FAILED: no deferred context";
 			else if (!g_painter.Start(device, vs.data(), vs.size(), ps.data(), ps.size(), sl.data(), sl.size(), { g_noiseViews[0], g_noiseViews[1], g_noiseViews[2] }))
 				why = "FAILED: the painting shader";
 			else if (!g_merger.Start(device, { File("Merge_vs.cso"), File("Merge_full.cso"), File("Merge_copy.cso"), File("Merge_colour.cso"), File("Merge_msn.cso"), File("Merge_tangent.cso"),
@@ -171,15 +177,17 @@ namespace PCS::Render
 				auto ctx = Context();
 				if (!ctx)
 					return;
-				if (g_some.load(std::memory_order_acquire)) {  // freshly painted skins: once
-					std::vector<ComPtr<ID3D11CommandList>> due;
+				if (g_some.load(std::memory_order_acquire)) {  // skins to paint, copies to merge: once, on the game's context, its state put back
+					std::vector<Job> due;
 					{
 						std::scoped_lock l(g_lock);
 						due.swap(g_due);
 						g_some.store(false, std::memory_order_release);
 					}
-					for (auto& list : due)
-						ctx->ExecuteCommandList(list.Get(), TRUE);
+					std::scoped_lock painting(g_painting);
+					const Bake::Saved saved(ctx);
+					for (auto& job : due)
+						job(ctx);
 				}
 				g_allDraws.fetch_add(1, std::memory_order_relaxed);
 				// ENB edition: no code of ours in the shader. A skin with scars is drawn with its own textures' copies, the scars in them: they
@@ -225,32 +233,37 @@ namespace PCS::Render
 
 	void Publish(std::shared_ptr<const Snapshot> a_snapshot) { g_snapshot.store(std::move(a_snapshot), std::memory_order_release); }
 
-	bool Paint(const Skin::Mesh& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to, Bake::Area a_where, float* o_share)
+	bool Paint(const std::shared_ptr<const Skin::Mesh>& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to,
+		Bake::Area a_where, float* o_share)
 	{
-		if (!Ready())
+		if (!Ready() || !a_mesh)
 			return false;
 		if (!io_loaded)
-			io_loaded = g_painter.Load(a_mesh);
+			io_loaded = g_painter.Load(*a_mesh);
 		if (!io_loaded)
 			return false;
-		if (const int side = Bake::SideFor(a_mesh, a_fine, a_most); !io_to || io_to->side != side) {
+		if (const int side = Bake::SideFor(*a_mesh, a_fine, a_most); !io_to || io_to->side != side) {
+			std::scoped_lock painting(g_painting);
 			io_to = g_painter.Make(side);
 			a_where = {};
 		}
 		if (!io_to)
 			return false;
-		ComPtr<ID3D11CommandList> list;
-		if (!g_painter.Paint(g_aside.Get(), *io_loaded, a_data, *io_to, a_where, &a_mesh, o_share)) {
-			Failed("a painting", S_OK);
-			return false;
+		if (o_share) {  // how much of it is painted again (the painter works it out again on the render thread)
+			*o_share = 1.0f;
+			if (!a_where.all && !a_mesh->tris.empty()) {
+				std::size_t n = 0;
+				for (auto& t : a_mesh->tris)
+					n += std::ranges::any_of(t, [&](std::uint16_t v) {
+						return std::ranges::any_of(a_where.at, [&](const auto& p) { const auto e = a_mesh->pos[v] - p.first; return Skin::Dot(e, e) < (p.second + 2.0f) * (p.second + 2.0f); });
+					});
+				*o_share = static_cast<float>(n) / static_cast<float>(a_mesh->tris.size());
+			}
 		}
-		if (const HRESULT hr = g_aside->FinishCommandList(FALSE, &list); FAILED(hr)) {
-			Failed("a painting", hr);
-			return false;
-		}
-		std::scoped_lock l(g_lock);
-		g_due.push_back(std::move(list));
-		g_some.store(true, std::memory_order_release);
+		Queue([g = io_loaded, data = a_data, to = io_to, where = std::move(a_where), mesh = a_mesh](ID3D11DeviceContext* a_ctx) {
+			if (!g_painter.Paint(a_ctx, *g, data, *to, where, mesh.get(), nullptr))
+				Failed("a painting", "drawing refused");
+		});
 		++g_painted;
 		return true;
 	}
@@ -274,23 +287,18 @@ namespace PCS::Render
 		if (!to || !same(to->colour, a_s.colour, false) || !same(to->normal, tattoo ? nullptr : a_s.normal, false) ||
 			!same(to->specular, !tattoo && a_s.modelSpace ? a_s.specular : nullptr, true))
 			to = std::make_shared<Merge::Merged>();
-		ComPtr<ID3D11CommandList> list;
-		if (!g_merger.Run(g_aside.Get(), *a_g, *a_scars, a_s, *to)) {
-			Failed("a merging", S_OK);
-			return false;
-		}
-		if (const HRESULT hr = g_aside->FinishCommandList(FALSE, &list); FAILED(hr)) {
-			Failed("a merging", hr);
+		if (!g_merger.Prepare(a_s, *to)) {
+			Failed("a merging", "its copies not made: video memory?");
 			return false;
 		}
 		to->source[0] = a_s.colour;
 		to->source[1] = tattoo ? nullptr : a_s.normal;
 		to->source[2] = !tattoo && a_s.modelSpace ? a_s.specular : nullptr;
-		{
-			std::scoped_lock l(g_lock);
-			g_due.push_back(std::move(list));
-			g_some.store(true, std::memory_order_release);
-		}
+		// the skin's own textures kept alive until it is drawn
+		Queue([g = a_g, scars = a_scars, src = a_s, m = to, keep = std::array<ComPtr<ID3D11ShaderResourceView>, 3>{ a_s.colour, a_s.normal, a_s.specular }](ID3D11DeviceContext* a_ctx) {
+			if (!g_merger.Draw(a_ctx, *g, *scars, src, *m))
+				Failed("a merging", "drawing refused");
+		});
 		io = std::move(to);
 		return true;
 	}

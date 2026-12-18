@@ -115,7 +115,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	KeepLogs();
 	SKSE::Init(a_skse);
 	PCS::Settings::Get().Load();
-	logger::info("Combat Scars ENB edition 0.2.1 loaded (from Procedural Combat Scars 0.9.22)");
+	logger::info("Combat Scars ENB edition 0.2.2 loaded (from Procedural Combat Scars 0.9.22)");
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	if (auto ser = SKSE::GetSerializationInterface()) {
 		ser->SetUniqueID('PCSx');

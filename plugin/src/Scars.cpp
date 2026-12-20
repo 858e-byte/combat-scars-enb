@@ -80,9 +80,12 @@ namespace PCS::Scars
 			const auto* race = a_actor->GetRace();
 			if (!race || race->GetPlayable())
 				return false;
+			if (race->HasKeywordString("Vampire") && HasPersonsBody(race))
+				return false;  // 0.9.39: the game's vampires are races no one plays
 			// a race no one plays: a beast unless a person's skin (FaceGen) is on it (an elder is a person, a draugr or a minotaur is not)
-			static std::unordered_map<RE::FormID, bool> known;
-			if (const auto it = known.find(a_actor->GetFormID()); it != known.end())
+			static std::unordered_map<std::uint64_t, bool> known;  // 0.9.39: by its race too, which may change
+			const auto key = static_cast<std::uint64_t>(race->GetFormID()) << 32 | a_actor->GetFormID();
+			if (const auto it = known.find(key); it != known.end())
 				return it->second;
 			auto* root = a_actor->Get3D(false);
 			if (!root)
@@ -97,7 +100,7 @@ namespace PCS::Scars
 			});
 			if (known.size() > 512)
 				known.clear();
-			return known[a_actor->GetFormID()] = !person;
+			return known[key] = !person;
 		}
 		Part PartOf(RE::BSGeometry* a_geom)
 		{
@@ -498,6 +501,9 @@ namespace PCS::Scars
 			// placed and painted again in full every 1 to 3 s, 30 to 50 ms each: the drops felt in game). By its vertices
 			std::unordered_map<std::uint64_t, std::pair<Kept, std::chrono::steady_clock::time_point>> gone;
 			std::shared_ptr<const Skin::Mesh>               bare;  // the body as it was last seen bare
+			std::uint32_t                                   kin = 0;        // 0.9.39: Kin::Kin, as last seen
+			float                                           pace = -1.0f;   // the speed its marks' days are told by; < 0: not told yet
+			float                                           keeps = 1.0f;   // and the share of deep ones that stay
 			std::shared_ptr<Render::Snapshot>               drawn;
 			bool                                            mayMerge = false;  // ENB edition 0.2.0: another, within the video memory given (Tick)
 			using Time = std::chrono::steady_clock::time_point;
@@ -693,12 +699,64 @@ namespace PCS::Scars
 			const float d = c ? c->GetDaysPassed() : 0.0f;
 			return std::isfinite(d) ? d : 0.0f;
 		}
-		bool Stays(const Skin::Mark& m) { return Rules::Stays(m.level, m.fate, Settings::Get().permanent); }
+		// 0.9.39: a vampire, a werewolf (werebear): by the race, by what the game tells of the player, by the power to change
+		std::atomic<std::uint32_t> g_playerKin{ 0 };
+		std::uint32_t              KinNow()
+		{
+			const auto& set = Settings::Get();
+			auto*       who = Self();
+			if (!who || !who->GetRace())
+				return g_me->kin;  // not there: as last seen
+			const auto on = [](RE::FormID a_global) {
+				const auto* g = RE::TESForm::LookupByID<RE::TESGlobal>(a_global);
+				return g && g->value > 0.0f;
+			};
+			const auto in = [&](RE::FormID a_faction) {
+				const auto* f = RE::TESForm::LookupByID<RE::TESFaction>(a_faction);
+				return f && who->IsInFaction(f);
+			};
+			const auto    id = Lower(who->GetRace()->GetFormEditorID() ? who->GetRace()->GetFormEditorID() : "");
+			const bool    me = !IsOther();
+			std::uint32_t k = Kin::kHuman;
+			if (who->HasKeywordString("Vampire") || id.find("vampire") != std::string::npos || (me && on(0x0ED06D)))  // PlayerIsVampire
+				k |= Kin::kVampire;
+			auto* change = RE::TESForm::LookupByID<RE::SpellItem>(0x092C48);  // WerewolfChange, the beast form's power
+			if (id.find("werewol") != std::string::npos || id.find("werebear") != std::string::npos || (change && who->HasSpell(change)) || (me && on(0x0ED06C)) ||  // PlayerIsWerewolf
+				(!me && (in(0x043594) || in(0x0FF234))))  // WerewolfFaction, CompanionsCircle
+				k |= Kin::kWerewolf;
+			if (me)
+				g_playerKin = k;
+			return set.kin && (me || set.kinOthers) ? k : 0u;
+		}
+		Kin::Gift GiftOf(std::uint32_t a_kin) { return Kin::Of(a_kin, Settings::Get().vampire, Settings::Get().werewolf); }
+		// the one worked on now: x the days of the game
+		float Speed() { return Settings::Get().healing * GiftOf(g_me->kin).speed; }
+		bool  Stays(const Skin::Mark& m) { return Kin::Stays(m, Settings::Get().permanent, GiftOf(g_me->kin).keeps); }
+
+		// the pace as it should be now: changed since the last look (bitten, cured, a setting, a save of before 0.9.39), each mark keeps its look
+		void Repace()
+		{
+			const auto& set = Settings::Get();
+			const auto  kin = KinNow();
+			const auto  gift = GiftOf(kin);
+			const float now = set.healing * gift.speed, was = g_me->pace < 0.0f ? now : g_me->pace, kept = g_me->pace < 0.0f ? gift.keeps : g_me->keeps;
+			if (kin != g_me->kin || now != was || gift.keeps != kept) {
+				for (auto& m : g_me->marks)
+					Kin::Repace(m, Today(), was, now, Kin::Stays(m, set.permanent, kept), Kin::Stays(m, set.permanent, gift.keeps), set.realTime);
+				if (set.debugLog && !g_me->marks.empty())
+					logger::info("healing of {}: {}{}{}, x{:.2f} -> x{:.2f}, {:.0f}% of the deep scars stay", g_me->id ? std::format("{:08X}", g_me->id) : "the player", kin == 0 ? "human" : "", kin & Kin::kVampire ? "vampire " : "",
+						kin & Kin::kWerewolf ? "werewolf" : "", was, now, gift.keeps * 100.0f);
+			}
+			g_me->kin = kin;
+			g_me->pace = now;
+			g_me->keeps = gift.keeps;
+		}
 
 		// the scars grow older with the days of the game; those that are over are forgotten
 		void Heal()
 		{
-			const float today = Today(), speed = Settings::Get().healing;
+			Repace();
+			const float today = Today(), speed = Speed();
 			const bool  real = Settings::Get().realTime;
 			for (auto& m : g_me->marks) {
 				if (m.born <= Skin::kNotTold * 0.5f || m.born > today + 0.01f)  // a save of the 0.1, or an earlier day (a console, another calendar)
@@ -726,7 +784,7 @@ namespace PCS::Scars
 				return true;
 			// 0.9.29: small old marks near one another become one patch; on the player and followers, who are seen all along
 			if (const auto& set = Settings::Get(); set.melt && !g_beast && Group() <= 1)
-				if (const int freed = Melt::Once(g_me->marks, Today(), set.healing, set.realTime)) {
+				if (const int freed = Melt::Once(g_me->marks, Today(), Speed(), set.realTime)) {
 					if (set.debugLog)
 						logger::info("  full: {} old marks melted into one patch ({:.0f} lines)", freed + 1, g_me->marks.back().deep);
 					return true;
@@ -1050,6 +1108,23 @@ namespace PCS::Scars
 		Rebuild();
 	}
 
+	bool HasPersonsBody(const RE::TESRace* a_race)
+	{
+		// 0.9.39: every vampire race of the game, and those of mods (Tainted Blood's hybrids), is marked as not playable: no blow left a mark on a
+		// vampire. A person's: ActorTypeNPC, and a head with a face (a werewolf's, a vampire lord's form has neither)
+		return a_race && (a_race->GetPlayable() || (a_race->HasKeywordID(0x013794) && a_race->data.flags.any(RE::RACE_DATA::Flag::kFaceGenHead)));
+	}
+	float         Pace() { const Scope me(0); return Speed(); }
+	std::uint32_t PlayerKin() { return g_playerKin; }
+
+	// said once for each race: 0.9.38 and before gave up without a word
+	static void BeastForm(const RE::TESRace* a_race)
+	{
+		static RE::FormID told = 0;
+		if (std::exchange(told, a_race->GetFormID()) != a_race->GetFormID())
+			logger::info("no mark on the player's race {:08X} '{}': a beast's form", a_race->GetFormID(), a_race->GetFormEditorID() ? a_race->GetFormEditorID() : "");
+	}
+
 	void Take(const Strike& a_s)
 	{
 		const Scope    scope(a_s.who);
@@ -1057,8 +1132,10 @@ namespace PCS::Scars
 		const auto&    set = theirs;
 		auto*       player = Self();
 		auto*       race = player ? player->GetRace() : nullptr;
-		if (!race || (!a_s.who && !race->GetPlayable()) || a_s.blow.weapon < 0 || a_s.blow.weapon >= Rules::kWeapons)
-			return;  // a werewolf's hide, a vampire lord's
+		if (!race || a_s.blow.weapon < 0 || a_s.blow.weapon >= Rules::kWeapons)
+			return;
+		if (!a_s.who && !HasPersonsBody(race))
+			return BeastForm(race);  // a werewolf's hide, a vampire lord's
 		auto       wound = Rules::Decide(a_s.blow, a_s.test || a_s.extra || a_s.sure ? 0.0f : Roll(), a_s.test ? 1.0f : set.often);
 		auto &                                       last = g_me->last, &lastBig = g_me->lastBig;
 		const auto                                   now = std::chrono::steady_clock::now();
@@ -1709,8 +1786,10 @@ namespace PCS::Scars
 		const auto&    set = theirs;
 		auto*       player = Self();
 		auto*       race = player ? player->GetRace() : nullptr;
-		if (!race || (!a_s.who && !race->GetPlayable()) || a_s.cast.family < 0 || a_s.cast.family >= Magic::kFamilies)
+		if (!race || a_s.cast.family < 0 || a_s.cast.family >= Magic::kFamilies)
 			return;
+		if (!a_s.who && !HasPersonsBody(race))
+			return BeastForm(race);
 		const auto& info = Magic::kInfo[a_s.cast.family];
 		const auto  now = std::chrono::steady_clock::now();
 		if (!a_s.test && !FamilyOn(a_s.cast.family)) {
@@ -2099,8 +2178,7 @@ namespace PCS::Scars
 		for (auto& m : g_me->marks)
 			if (!a_id || m.id == a_id) {
 				m.age = std::clamp(a_age, 0.0f, 3.0f);
-				const float speed = Settings::Get().healing;
-				Rules::SetBorn(m, Today(), speed, Settings::Get().realTime);
+				Rules::SetBorn(m, Today(), Speed(), Settings::Get().realTime);
 			}
 		Rebuild();
 	}
@@ -2138,7 +2216,7 @@ namespace PCS::Scars
 		}
 		else
 		{
-			Rules::Bandage(*it, a_power, Today(), set.healing, set.realTime);
+			Rules::Bandage(*it, a_power, Today(), Speed(), set.realTime);
 			Oar::Treating(1, *it, g_me->id ? g_me->id : 0x14);
 		}
 		if (!IsOther() || set.debugLog)
@@ -2195,7 +2273,7 @@ namespace PCS::Scars
 			if ((a_id && m.id != a_id) || !Rules::MayUnbandage(m))
 				continue;
 			const auto was = m.level;
-			Rules::Unbandage(m, Today(), set.healing, set.realTime);
+			Rules::Unbandage(m, Today(), Speed(), set.realTime);
 			done = (std::max)(done, m.age < 1.0f ? 2 : 1);
 			Oar::Treating(2, m);
 			logger::info("care: bandage off scar {}: {}, level {} -> {}", m.id, m.age < 1.0f ? "still open" : "a scab", was, m.level);
@@ -2211,7 +2289,7 @@ namespace PCS::Scars
 		int         n = 0;
 		for (auto& m : g_me->marks)
 			if (m.age < 1.0f) {
-				Rules::Close(m, a_points, Today(), set.healing, set.realTime);
+				Rules::Close(m, a_points, Today(), Speed(), set.realTime);
 				++n;
 			}
 		if (n && set.debugLog)
@@ -2232,7 +2310,7 @@ namespace PCS::Scars
 			if (m.family == Magic::kVenom && m.age < 2.0f && m.care < kCured) {
 				m.care = kCured;
 				m.strength = (std::min)(m.strength, 1.0f - m.care);
-				Rules::Close(m, 150.0f, Today(), set.healing, set.realTime);
+				Rules::Close(m, 150.0f, Today(), Speed(), set.realTime);
 				++n;
 			}
 		logger::info("care: a cure for poison, {} poisoned wound(s) cured", n);
@@ -2244,7 +2322,7 @@ namespace PCS::Scars
 	void SetRealTime(bool a_real)
 	{
 		Settings::Get().realTime = a_real;
-		if (const float speed = Settings::Get().healing; speed > 0.0f)  // each keeps the look it has now
+		if (const float speed = Speed(); speed > 0.0f)  // each keeps the look it has now
 			for (auto& m : g_me->marks)
 				Rules::SetBorn(m, Today(), speed, a_real);
 		Rebuild();
@@ -2266,7 +2344,7 @@ namespace PCS::Scars
 	{
 		const auto& set = Settings::Get();
 		int         freed = 0, patches = 0;
-		while (const int n = Melt::Once(g_me->marks, Today(), set.healing, set.realTime)) {
+		while (const int n = Melt::Once(g_me->marks, Today(), Speed(), set.realTime)) {
 			freed += n;
 			++patches;
 		}
@@ -2817,11 +2895,26 @@ namespace PCS::Scars
 			logger::error("save: could not write the others' scars");
 		else if (n)
 			logger::info("save: {} other(s) with scars", n);
+		// 0.9.39: what each was and the pace their marks' days are told by, after the marks: read back in that order
+		std::vector<std::uint32_t> paces;
+		const auto                 told = [&](RE::FormID a_id, const Body& b) {
+			if (b.pace >= 0.0f)
+				paces.insert(paces.end(), { a_id, b.kin, std::bit_cast<std::uint32_t>(b.pace), std::bit_cast<std::uint32_t>(b.keeps) });
+		};
+		told(0x14, g_player);
+		for (auto& [id, b] : g_others)
+			if (!b.marks.empty() && id < 0xFF000000)
+				told(id, b);
+		if (!paces.empty() && (!a_intfc->OpenRecord('PCSH', 1) || !a_intfc->WriteRecordData(paces.data(), static_cast<std::uint32_t>(paces.size() * 4))))
+			logger::error("save: could not write the pace of healing");
 	}
 
 	void Load(SKSE::SerializationInterface* a_intfc)
 	{
 		Forget();
+		g_player.kin = 0;
+		g_player.pace = Settings::Get().healing;  // a save of before 0.9.39 tells nothing: its marks healed as a human's
+		g_player.keeps = 1.0f;
 		std::uint32_t type = 0, version = 0, length = 0;
 		while (a_intfc->GetNextRecordInfo(type, version, length)) {
 			if (type == 'PCSA') {
@@ -2855,8 +2948,27 @@ namespace PCS::Scars
 					auto& b = g_others[now];
 					b.id = now;
 					b.marks = std::move(marks);
+					b.pace = Settings::Get().healing;
 				}
 				logger::info("load: {} other(s) with scars", g_others.size());
+				continue;
+			}
+			if (type == 'PCSH' && version == 1 && length % 16 == 0 && length <= (1u << 20)) {
+				std::vector<std::uint32_t> paces(length / 4);
+				paces.resize(a_intfc->ReadRecordData(paces.data(), length) / 16 * 4);
+				for (std::size_t i = 0; i + 3 < paces.size(); i += 4) {
+					RE::FormID  now = 0;
+					const float pace = std::bit_cast<float>(paces[i + 2]), keeps = std::bit_cast<float>(paces[i + 3]);
+					if (!std::isfinite(pace) || pace < 0.0f || pace > 1000.0f || !std::isfinite(keeps) || (paces[i] != 0x14 && !a_intfc->ResolveFormID(paces[i], now)))
+						continue;
+					const auto b = g_others.find(now);
+					if (paces[i] != 0x14 && b == g_others.end())
+						continue;
+					auto& to = paces[i] == 0x14 ? g_player : b->second;
+					to.kin = paces[i + 1] & 3u;
+					to.pace = pace;
+					to.keeps = std::clamp(keeps, 0.0f, 1.0f);
+				}
 				continue;
 			}
 			if (type != 'PCSM')

@@ -22,7 +22,7 @@ namespace PCS::Sprint
 		bool OnFoot(RE::PlayerCharacter* a_player)
 		{
 			auto* race = a_player->GetRace();
-			return race && race->GetPlayable() && !a_player->IsOnMount();
+			return Scars::HasPersonsBody(race) && !a_player->IsOnMount();  // 0.9.39: a vampire's too, no one plays it
 		}
 		bool Stopped()
 		{

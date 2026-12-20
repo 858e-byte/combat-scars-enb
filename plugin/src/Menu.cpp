@@ -391,6 +391,16 @@ namespace PCS::Menu
 			UI::Checkbox(T("No room left: small old scars melt into one patch", "Plus de place : les petites vieilles marques fondent en une seule zone"), &s.melt);
 			if (UI::Button(T("Melt the old ones now", "Fondre les vieilles maintenant"), UI::ImVec2{ 290.0f, 0.0f }))
 				Do([]() { Scars::MeltNow(); });
+			UI::Checkbox(T("Vampires and werewolves heal faster and keep fewer scars", "Vampires et loups-garous guérissent plus vite et gardent moins de cicatrices"), &s.kin);
+			if (s.kin) {
+				const auto kin = Scars::PlayerKin();
+				UI::TextDisabled("%s %s", T("You are now:", "Tu es maintenant :"), kin == (Kin::kVampire | Kin::kWerewolf) ? T("a vampire and a werewolf (the best of each)", "vampire et loup-garou (le meilleur des deux)") : kin == Kin::kVampire ? T("a vampire", "vampire") : kin == Kin::kWerewolf ? T("a werewolf", "loup-garou") : T("neither", "ni l'un ni l'autre"));
+				UI::SliderFloat(T("Vampire: speed", "Vampire : vitesse"), &s.vampire.speed, 0.1f, 50.0f, "x %.1f");
+				UI::SliderFloat(T("Vampire: share of permanent scars kept", "Vampire : part des cicatrices permanentes gardées"), &s.vampire.keeps, 0.0f, 1.0f, "%.2f");
+				UI::SliderFloat(T("Werewolf: speed", "Loup-garou : vitesse"), &s.werewolf.speed, 0.1f, 50.0f, "x %.1f");
+				UI::SliderFloat(T("Werewolf: share of permanent scars kept", "Loup-garou : part des cicatrices permanentes gardées"), &s.werewolf.keeps, 0.0f, 1.0f, "%.2f");
+				UI::Checkbox(T("The others too, not only me", "Les autres aussi, pas seulement moi"), &s.kinOthers);
+			}
 			UI::Checkbox(T("Healing potions and spells close open wounds", "Les potions et sorts de soin referment les plaies ouvertes"), &s.potions);
 			UI::Checkbox(T("Care from the inventory", "Se soigner depuis l'inventaire"), &s.fromBag);
 			UI::Checkbox(T("Followers and people treat their own wounds (with the bandages and balms they carry)", "Suivants et PNJ soignent leurs plaies (avec les bandages et baumes qu'ils portent)"), &s.othersTreat);

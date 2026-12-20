@@ -8,7 +8,7 @@ set_config("skyrim_vr", false)
 includes(path.join(os.getenv("PAD_TOOLCHAIN") or path.join(os.scriptdir(), "../../toolchain"), "src/commonlibsse-ng"))
 
 set_project("ProceduralCombatScarsENB")
-set_version("0.2.4")
+set_version("0.2.5")
 set_languages("c++23")
 set_warnings("allextra")
 set_encodings("utf-8")

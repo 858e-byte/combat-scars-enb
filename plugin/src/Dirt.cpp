@@ -279,7 +279,7 @@ namespace PCS::Dirt
 			int n = 0;
 			for (auto& m : io_marks)
 				if (m.age < 1.0f && !Rules::IsBruise(m)) {
-					Rules::Close(m, 60.0f, today, set.healing, set.realTime);
+					Rules::Close(m, 60.0f, today, Scars::Pace(), set.realTime);
 					++n;
 				}
 			if (n) {

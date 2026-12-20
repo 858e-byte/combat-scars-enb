@@ -56,6 +56,9 @@ namespace PCS::Scars
 	void TestBig();    // the next big one
 	void NextAge();    // all of them: fresh, scab, pink, healed, and fresh again
 	void SetAge(std::uint32_t a_id, float a_age);  // 0 fresh .. 3 healed; id 0: all
+	float Pace();                                  // 0.9.39: the player's speed of healing, what they are counted. Main thread
+	std::uint32_t PlayerKin();                     // Kin::Kin, as last seen (any thread)
+	bool HasPersonsBody(const RE::TESRace* a_race);  // 0.9.39: a race the player has, or one made as it (a vampire's), not a beast's form
 	void SetRealTime(bool a_real);                 // the pace of healing
 	void Remove(std::uint32_t a_id);               // id 0: all
 	void MeltNow();                                // the menu's: every small old mark that can (Melt.h)

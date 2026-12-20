@@ -1,7 +1,7 @@
 # Combat Scars, ENB edition - builds the test zip in plugin\dist (install it with Vortex or MO2)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$ver = '0.2.4'
+$ver = '0.2.5'
 $stage = "$root\dist\stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force "$stage\SKSE\Plugins", "$stage\Shaders\PCS" | Out-Null

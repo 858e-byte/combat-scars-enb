@@ -31,7 +31,7 @@ namespace PCS::Bake
 	struct Geometry
 	{
 		ComPtr<ID3D11Buffer> vertices, indices;
-		UINT                 count = 0;
+		UINT                 count = 0, corners = 0;  // indices, vertices
 	};
 
 	// the side a skin's textures need for a_fine texels a unit of skin: a fine cut is a third of a unit wide
@@ -181,10 +181,9 @@ namespace PCS::Bake
 			return t;
 		}
 
-		std::shared_ptr<Geometry> Load(const Skin::Mesh& m) const
+		// what the vertex buffer holds: place, texture place, normal
+		static std::vector<float> Corners(const Skin::Mesh& m)
 		{
-			if (m.pos.empty() || m.tris.empty() || m.uv.size() != m.pos.size() * 2)
-				return nullptr;
 			std::vector<Skin::V3> n(m.pos.size());
 			for (auto& t : m.tris)
 				for (auto v : t)
@@ -195,9 +194,18 @@ namespace PCS::Bake
 				const auto u = Skin::Unit(n[i]);
 				v.insert(v.end(), { m.pos[i].x, m.pos[i].y, m.pos[i].z, m.uv[2 * i], m.uv[2 * i + 1], u.x, u.y, u.z });
 			}
-			auto g = std::make_shared<Geometry>();
+			return v;
+		}
+
+		std::shared_ptr<Geometry> Load(const Skin::Mesh& m) const
+		{
+			if (m.pos.empty() || m.tris.empty() || m.uv.size() != m.pos.size() * 2)
+				return nullptr;
+			const auto v = Corners(m);
+			auto       g = std::make_shared<Geometry>();
 			g->count = static_cast<UINT>(m.tris.size() * 3);
-			g->vertices = Fixed(v.data(), v.size() * 4, D3D11_BIND_VERTEX_BUFFER);
+			g->corners = static_cast<UINT>(m.pos.size());
+			g->vertices = Fixed(v.data(), v.size() * 4, D3D11_BIND_VERTEX_BUFFER, D3D11_USAGE_DEFAULT);
 			g->indices = Fixed(m.tris.data(), m.tris.size() * 6, D3D11_BIND_INDEX_BUFFER);
 			return g->vertices && g->indices ? g : nullptr;
 		}
@@ -314,9 +322,9 @@ namespace PCS::Bake
 		}
 
 	private:
-		ComPtr<ID3D11Buffer> Fixed(const void* a_data, std::size_t a_n, UINT a_bind) const
+		ComPtr<ID3D11Buffer> Fixed(const void* a_data, std::size_t a_n, UINT a_bind, D3D11_USAGE a_usage = D3D11_USAGE_IMMUTABLE) const
 		{
-			const D3D11_BUFFER_DESC      d{ static_cast<UINT>(a_n), D3D11_USAGE_IMMUTABLE, a_bind, 0, 0, 0 };
+			const D3D11_BUFFER_DESC      d{ static_cast<UINT>(a_n), a_usage, a_bind, 0, 0, 0 };
 			const D3D11_SUBRESOURCE_DATA s{ a_data, 0, 0 };
 			ComPtr<ID3D11Buffer>         b;
 			_device->CreateBuffer(&d, &s, &b);

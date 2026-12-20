@@ -53,6 +53,7 @@ namespace PCS::Rules
 		kFaceTorn,    // 0.9.14: a face torn: the cheek open to the teeth, the bone bare
 		// 0.9.8 (CATALOGUE_PLAIES.md, More.hlsli)
 		kSerrated = 40, kSlash, kGraze, kSnake, kSting, kWelt, kVeins, kKeloid, kStitched, kWedge, kAslant, kArrowGraze, kTalons, kWideBite, kSplashes, kSoulBurn, kIceSpike, kChain, kAcidRuns,
+		kOldScars,  // 0.9.29: old marks melted into one patch (Melt.h); deep: how many lines
 		kMoreEnd
 	};
 	inline constexpr std::uint32_t kMoreFirst = kSerrated;
@@ -62,7 +63,7 @@ namespace PCS::Rules
 	} kMoreNames[kMoreEnd - kMoreFirst]{ { "serrated cut", "coupure en dents de scie" }, { "slash", "estafilade" }, { "graze", "éraflure" }, { "snake bite", "morsure de serpent" },
 		{ "sting", "piqûre de dard" }, { "welt", "zébrure" }, { "poisoned veins", "veines empoisonnées" }, { "keloid", "chéloïde" }, { "stitched", "échelle de suture" },
 		{ "wedge", "entaille en coin" }, { "thrust aslant", "estoc de biais" }, { "arrow graze", "flèche rasante" }, { "talons", "griffes d'oiseau" }, { "wide bite", "morsure large" },
-		{ "splashes of fire", "éclaboussures de feu" }, { "soul burn", "brûlure d'âme" }, { "ice spike", "pic de glace" }, { "chain of lightning", "chapelet de foudre" }, { "acid runs", "coulures d'acide" } };
+		{ "splashes of fire", "éclaboussures de feu" }, { "soul burn", "brûlure d'âme" }, { "ice spike", "pic de glace" }, { "chain of lightning", "chapelet de foudre" }, { "acid runs", "coulures d'acide" }, { "old scars", "vieilles cicatrices" } };
 	inline bool IsMore(std::uint32_t a_shape) { return a_shape >= kMoreFirst && a_shape < kMoreEnd; }
 	enum Level : std::uint32_t
 	{
@@ -625,11 +626,24 @@ namespace PCS::Rules
 	// a_power: 1 a plain cloth
 	inline void Bandage(Skin::Mark& io, float a_power, float a_today, float a_speed, bool a_real)
 	{
-		if (io.age < 1.0f && io.level > kLight)
+		io.eased = 0;
+		if (io.age < 1.0f && io.level > kLight) {
 			--io.level;
+			io.eased = 1;
+		}
 		if (io.age < 1.0f && (io.chop == kCut || io.chop == kChop || io.chop == kSerrated || io.chop == kWedge))
 			io.chop = kStitched;  // 0.9.8: closed while open: its stitches show, then a ladder of points on both sides
 		io.rate = std::clamp(1.0f + a_power, 1.2f, 4.0f);
+		SetBorn(io, a_today, a_speed, a_real);
+	}
+	// 0.9.34: the bandage taken off, to look at it. Still open: the degree it took off is back, and the wound hurts again; a scab keeps the good of it
+	inline bool MayUnbandage(const Skin::Mark& m) { return m.rate > 1.01f && m.age < 2.0f; }
+	inline void Unbandage(Skin::Mark& io, float a_today, float a_speed, bool a_real)
+	{
+		if (io.eased && io.age < 1.0f && io.level < kLasting)
+			++io.level;
+		io.eased = 0;
+		io.rate = 1.0f;
 		SetBorn(io, a_today, a_speed, a_real);
 	}
 	// true: nothing left of it

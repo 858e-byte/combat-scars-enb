@@ -4,11 +4,14 @@
 
 namespace PCS::Care
 {
-	void Connect();  // reads ProceduralCombatScars_Care.ini, listens to what is drunk
+	void Connect();  // reads ProceduralCombatScarsENB_Care.ini, listens to what is drunk
 
 	// main thread
 	void Worst();                                    // the key: the worst wound, with what is carried
 	void Treat(std::uint32_t a_mark, bool a_balm);   // the menu's
+	void Unwrap(std::uint32_t a_mark);               // 0.9.34, the menu's: its bandage off (0: all)
+	void ChooseUnwrap();                             // 0.9.34: which bandage to take off, asked in a box
+	void Others();                                   // 0.9.36, about once a second: followers and people treat their own wounds with what they carry
 	void GiveForTest();                              // 0.9.10: two bandages and two balms, to try them
 
 	struct Object  // what is carried, for the menu (any thread)

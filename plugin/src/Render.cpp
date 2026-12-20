@@ -268,6 +268,18 @@ namespace PCS::Render
 		return true;
 	}
 
+	void Warm() { Ready(); }
+
+	// 0.2.4 (the log of 20/12: 40 to 77 ms a wound on the face under ENB, 1.4 without): a face is read again for each new wound, and had two
+	// new buffers made through ENB's device each time
+	bool Reshape(const Skin::Mesh& a_mesh, const std::shared_ptr<Bake::Geometry>& a_loaded)
+	{
+		if (!a_loaded || a_loaded->corners != a_mesh.pos.size() || a_loaded->count != a_mesh.tris.size() * 3 || a_mesh.uv.size() != a_mesh.pos.size() * 2 || !g_painter.Ok())
+			return false;
+		Queue([g = a_loaded, v = Bake::Painter::Corners(a_mesh)](ID3D11DeviceContext* a_ctx) { a_ctx->UpdateSubresource(g->vertices.Get(), 0, nullptr, v.data(), 0, 0); });
+		return true;
+	}
+
 	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, const Merge::Sources& a_s, std::shared_ptr<Merge::Merged>& io)
 	{
 		if (!Ready() || !g_merger.Ok() || !a_g || !a_scars)

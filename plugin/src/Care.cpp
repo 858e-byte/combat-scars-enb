@@ -10,6 +10,7 @@
 #include "Settings.h"
 
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -22,7 +23,11 @@ namespace PCS::Care
 			RE::TESBoundObject* form = nullptr;
 			bool                balm = false;
 			float               power = 1;
+			bool                own = false;  // 0.9.34, our add-on's: given back when there is nothing to treat
 		};
+		constexpr char            kOwnPlugin[] = "ProceduralCombatScars - Care.esp";  // 0.9.34: optional (care\gen)
+		std::set<RE::FormID>      g_soothing;  // 0.9.36: [Alchemy]: mixed with one another only, they give a balm too
+		std::set<RE::FormID>      g_tools;                                              // 0.9.34: scissors: chosen, they ask which bandage to take off
 		std::vector<Known> g_known;  // in the order of the file: the first carried is the first used
 
 		std::mutex          g_lock;
@@ -143,7 +148,7 @@ namespace PCS::Care
 				if (line.empty())
 					continue;
 				if (line[0] == '[') {
-					section = line == "[Bandages]" ? 0 : line == "[Balms]" ? 1 : line == "[Recipes]" ? 2 : line == "[Merchants]" ? 3 : -1;
+					section = line == "[Bandages]" ? 0 : line == "[Balms]" ? 1 : line == "[Recipes]" ? 2 : line == "[Merchants]" ? 3 : line == "[Scissors]" ? 4 : line == "[Alchemy]" ? 5 : -1;
 					continue;
 				}
 				if (section == 2) {
@@ -166,7 +171,15 @@ namespace PCS::Care
 					++absent;
 					continue;
 				}
-				g_known.push_back({ object, section == 1, std::isfinite(power) && power > 0.0f ? std::clamp(power, 0.05f, 3.0f) : section ? 0.25f : 1.0f });
+				if (section == 5) {
+					g_soothing.insert(object->GetFormID());
+					continue;
+				}
+				if (section == 4) {
+					g_tools.insert(object->GetFormID());
+					continue;
+				}
+				g_known.push_back({ object, section == 1, std::isfinite(power) && power > 0.0f ? std::clamp(power, 0.05f, 3.0f) : section ? 0.25f : 1.0f, file == kOwnPlugin });
 			}
 			logger::info("care: {} object(s) known, {} not in this game", g_known.size(), absent);
 			logger::info("care: {} recipe(s) made ({} not understood or not in this game), {} object(s) put in merchants' chests", recipes, bad, AddToMerchants(sold));
@@ -203,6 +216,72 @@ namespace PCS::Care
 		{
 			Tell(std::format("{} ({})", a_done == 2 ? T("The mark is gone", "La marque a disparu") : a_balm ? T("The mark fades a little", "La marque s'atténue") : T("Wound bandaged", "Plaie bandée"), a_with));
 		}
+
+		// 0.9.34: our own objects, in French when the game is (an ESL has one language)
+		void Translate()
+		{
+			auto* data = RE::TESDataHandler::GetSingleton();
+			if (!data || !Scars::French() || !data->LookupModByName(kOwnPlugin))
+				return;
+			constexpr std::pair<RE::FormID, const char*> texts[]{
+				{ 0x800, "Se met sur une plaie ouverte ou une croûte : elle guérit deux fois plus vite, et une plaie ouverte fait moins mal." },
+				{ 0x801, "Se met sur une plaie ouverte ou une croûte : elle guérit trois fois plus vite, et une plaie ouverte fait moins mal." },
+				{ 0x802, "Se met sur une croûte ou une cicatrice, jamais sur une plaie ouverte : la marque s'atténue. Une fois par demi-journée." },
+				{ 0x803, "Se met sur une croûte ou une cicatrice, jamais sur une plaie ouverte : la marque s'atténue beaucoup. Une fois par demi-journée." },
+				{ 0x804, "Bandage" }, { 0x805, "Bandage au miel" }, { 0x806, "Baume cicatrisant" }, { 0x807, "Baume cicatrisant puissant" }, { 0x808, "Ciseaux à bandages" }
+			};
+			for (auto& [id, text] : texts) {
+				auto* form = data->LookupForm(id, kOwnPlugin);
+				if (auto* effect = form ? form->As<RE::EffectSetting>() : nullptr)
+					effect->magicItemDescription = text;
+				else if (auto* name = form ? form->As<RE::TESFullName>() : nullptr)
+					name->fullName = text;
+			}
+		}
+
+		void GiveBack(const Known& a_what)
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player)
+				return;
+			player->AddObjectToContainer(a_what.form, nullptr, 1, nullptr);
+			RE::SendUIMessage::SendInventoryUpdateMessage(player, a_what.form);
+		}
+
+		std::vector<Scars::View> Wrapped()  // the worst first
+		{
+			auto v = Scars::List();
+			std::erase_if(v, [](const Scars::View& w) { return !w.unwrap; });
+			std::ranges::stable_sort(v, [](const Scars::View& a, const Scars::View& b) { return a.age < 1.0f != b.age < 1.0f ? a.age < 1.0f : a.level > b.level; });
+			return v;
+		}
+
+		std::string Named(const Scars::View& w)  // "Left arm: serious, open"
+		{
+			constexpr const char* en[]{ "Body", "Head", "arm", "hand", "Torso", "Back", "leg", "foot" };
+			constexpr const char* fr[]{ "Corps", "Tête", "Bras", "Main", "Torse", "Dos", "Jambe", "Pied" };
+			constexpr const char* levelsEn[]{ "light", "serious", "deep" };
+			constexpr const char* levelsFr[]{ "légère", "sérieuse", "profonde" };
+			const int             p = std::clamp(w.part, 0, 7);
+			const bool            sided = p == Rules::kArms || p == Rules::kHands || p == Rules::kLegs || p == Rules::kFeet, open = w.age < 1.0f;
+			const auto            level = (std::min)(w.level, 2u);
+			if (Scars::French())
+				return std::format("{}{} : {}, {}", fr[p], !sided ? "" : w.side == 1 ? " gauche" : p == Rules::kHands || p == Rules::kLegs ? " droite" : " droit", levelsFr[level], open ? "ouverte" : "croûte");
+			return std::format("{}{}: {}, {}", !sided ? "" : w.side == 1 ? "Left " : "Right ", en[p], levelsEn[level], open ? "open" : "scab");
+		}
+
+		class UnwrapBox : public RE::IMessageBoxCallback
+		{
+		public:
+			explicit UnwrapBox(std::vector<std::uint32_t> a_ids) :
+				ids(std::move(a_ids)) {}
+			void Run(std::uint8_t a_button) override
+			{
+				if (a_button < ids.size())
+					SKSE::GetTaskInterface()->AddTask([id = ids[a_button]]() { Unwrap(id); });
+			}
+			std::vector<std::uint32_t> ids;  // 0: all; the last button, to leave them, has none
+		};
 
 		bool Busy()
 		{
@@ -245,6 +324,18 @@ namespace PCS::Care
 					return RE::BSEventNotifyControl::kContinue;
 				auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(a_event->magicEffect);
 				using E = RE::EffectArchetypes::ArchetypeID;
+				if (effect && effect->data.archetype == E::kCurePoison) {  // 0.9.26: an antidote: on the poison in the wounds
+					SKSE::GetTaskInterface()->AddTask([]() {
+						static std::chrono::steady_clock::time_point last{};
+						const auto                                   now = std::chrono::steady_clock::now();
+						if (now - last < 1500ms)
+							return;
+						last = now;
+						if (Scars::Antidote() > 0)
+							Tell(T("The poison leaves your wounds", "Le poison quitte tes plaies"));
+					});
+					return RE::BSEventNotifyControl::kContinue;
+				}
 				if (!effect || effect->IsHostile() || effect->IsDetrimental() || effect->data.primaryAV != RE::ActorValue::kHealth || effect->data.archetype != E::kValueModifier)
 					return RE::BSEventNotifyControl::kContinue;
 				SKSE::GetTaskInterface()->AddTask([what = a_event->magicEffect]() {
@@ -265,6 +356,22 @@ namespace PCS::Care
 			}
 		};
 
+		// 0.9.35: why a balm does nothing now, and what to do instead (his test of the 0.9.34: "what is this message?")
+		std::string NoBalm(bool a_back)
+		{
+			bool open = false, today = false, kept = false;
+			for (auto& w : Scars::List()) {
+				open = open || w.balm == Rules::No::kOpen;
+				today = today || w.balm == Rules::No::kToday;
+				kept = kept || w.balm == Rules::No::kKept;
+			}
+			std::string s = today ? T("Balm already used today: wait half a day", "Baume déjà mis aujourd'hui : attends une demi-journée") :
+			                open  ? T("The wound is still open: bandage it. Balm works once it is a scab", "La plaie est encore ouverte : bande-la. Le baume sert une fois la croûte formée") :
+			                kept  ? T("These scars are kept for life: no balm", "Ces cicatrices sont gardées à vie : pas de baume") :
+			                        T("No scab or scar to treat", "Aucune croûte ni cicatrice à soigner");
+			return a_back ? s + T(" (balm kept)", " (baume gardé)") : s;
+		}
+
 		// what was just eaten or drunk, and is gone from the bag already: on the worst wound. Told twice (the menu, the game): once only
 		void Taken(RE::FormID a_what)
 		{
@@ -278,27 +385,36 @@ namespace PCS::Care
 			const auto it = std::ranges::find_if(g_known, [&](const Known& k) { return k.form->GetFormID() == a_what; });
 			if (it == g_known.end())
 				return;
+			if (it->own && Busy())
+				return GiveBack(*it);
 			if (const int done = Scars::Treat(Scars::Worst(it->balm), it->balm, it->power)) {
 				Say(done, it->balm, it->form->GetName());
 				return;
 			}
 			// 0.9.11: said, not silent (0.9.10's test: honey eaten on open wounds, nothing seen, nothing in the log)
 			logger::info("care: {} eaten, nothing it can treat now", it->form->GetName());
-			Tell(it->balm ? T("Nothing for a balm now: it goes on a scab or a mark, not on an open wound, and once every half day", "Rien pour un baume : il va sur une croûte ou une marque, pas sur une plaie ouverte, et une fois par demi-journée") :
-			                T("No wound to bandage", "Aucune plaie à bander"));
+			if (it->own)
+				GiveBack(*it);
+			if (!it->balm && !Wrapped().empty())
+				return ChooseUnwrap();
+			Tell(it->balm ? NoBalm(it->own) : T("No wound to bandage", "Aucune plaie à bander"));
 		}
 
 		// a bandage chosen in the inventory: the game does nothing with such an object, we put it on
 		void Chosen(RE::FormID a_what)
 		{
+			if (g_tools.contains(a_what))
+				return ChooseUnwrap();
 			const auto it = std::ranges::find_if(g_known, [&](const Known& k) { return k.form->GetFormID() == a_what; });
 			auto*      player = RE::PlayerCharacter::GetSingleton();
 			if (it == g_known.end() || !player || Busy())
 				return;
 			const auto mark = Scars::Worst(it->balm);
 			const int  done = mark ? Scars::Treat(mark, it->balm, it->power) : 0;
+			if (!done && !it->balm && !Wrapped().empty())
+				return ChooseUnwrap();  // 0.9.34: all bandaged already: one to take off?
 			if (!done)
-				return Tell(it->balm ? T("No mark to put it on now", "Aucune marque à soigner pour l'instant") : T("No wound to bandage", "Aucune plaie à bander"));
+				return Tell(it->balm ? NoBalm(false) : T("No wound to bandage", "Aucune plaie à bander"));
 			player->RemoveItem(it->form, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
 			RE::PlaySound("ITMClothingUpSD");
 			Say(done, it->balm, it->form->GetName());
@@ -316,7 +432,7 @@ namespace PCS::Care
 				auto* list = menu->GetRuntimeData().itemList;
 				auto* item = list ? list->GetSelectedItem() : nullptr;
 				auto* object = item && item->data.objDesc ? item->data.objDesc->object : nullptr;
-				if (object && std::ranges::any_of(g_known, [&](const Known& k) { return k.form == object; })) {
+				if (object && (g_tools.contains(object->GetFormID()) || std::ranges::any_of(g_known, [&](const Known& k) { return k.form == object; }))) {
 					what = object->GetFormID();
 					eaten = object->Is(RE::FormType::AlchemyItem) || object->Is(RE::FormType::Ingredient);
 				}
@@ -372,14 +488,125 @@ namespace PCS::Care
 		};
 	}
 
+	namespace
+	{
+		// 0.9.36: at an alchemy table, the soothing plants mixed with one another only: a Healing Balm besides the potion; three of them: the
+		// strong one. Read from what leaves the bag and what comes in it while the table is open: no hook, no recipe list to fight over
+		class BrewSink : public RE::BSTEventSink<RE::TESContainerChangedEvent>
+		{
+		public:
+			static BrewSink* Get()
+			{
+				static BrewSink s;
+				return &s;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+			{
+				if (!a_event || (a_event->oldContainer != 0x14 && a_event->newContainer != 0x14) || (a_event->oldContainer && a_event->newContainer))
+					return RE::BSEventNotifyControl::kContinue;
+				auto* ui = RE::UI::GetSingleton();
+				if (!ui || !ui->IsMenuOpen(RE::CraftingMenu::MENU_NAME))
+					return RE::BSEventNotifyControl::kContinue;
+				const auto* what = RE::TESForm::LookupByID(a_event->baseObj);
+				const int   n = std::abs(a_event->itemCount);
+				const bool  used = a_event->oldContainer == 0x14 && what && what->Is(RE::FormType::Ingredient);
+				const bool  brewed = a_event->newContainer == 0x14 && what && what->Is(RE::FormType::AlchemyItem) && a_event->baseObj >= 0xFF000000;  // a potion of the player's own
+				if (!used && !brewed)
+					return RE::BSEventNotifyControl::kContinue;
+				std::scoped_lock l(lock);
+				if (used)
+					mix[a_event->baseObj] += n;
+				made = made || brewed;
+				if (!std::exchange(asked, true))
+					SKSE::GetTaskInterface()->AddTask([]() { Get()->Judge(); });
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+		private:
+			void Judge()  // main thread, after the whole mix was told
+			{
+				std::map<RE::FormID, int> m;
+				bool                      ok = false;
+				{
+					std::scoped_lock l(lock);
+					m.swap(mix);
+					ok = std::exchange(made, false);
+					asked = false;
+				}
+				if (!ok || m.size() < 2 || std::ranges::any_of(m, [](auto& x) { return !g_soothing.contains(x.first); }))
+					return;
+				auto* data = RE::TESDataHandler::GetSingleton();
+				auto* player = RE::PlayerCharacter::GetSingleton();
+				auto* form = data ? data->LookupForm(m.size() > 2 ? 0x807 : 0x806, kOwnPlugin) : nullptr;
+				auto* balm = form ? form->As<RE::TESBoundObject>() : nullptr;
+				if (!balm || !player)
+					return;  // without the Care add-on there is no such object
+				const int n = (std::max)(1, std::ranges::min_element(m, {}, [](auto& x) { return x.second; })->second);
+				player->AddObjectToContainer(balm, nullptr, n, nullptr);
+				logger::info("care: {} soothing ingredients mixed: {} x{}", m.size(), balm->GetName(), n);
+				Tell(std::format("{}: {}{}", T("The mix also gives", "Le mélange donne aussi"), balm->GetName(), n > 1 ? std::format(" ({})", n) : ""));
+			}
+			std::mutex                lock;
+			std::map<RE::FormID, int> mix;
+			bool                      made = false, asked = false;
+		};
+	}
+
+	void Others()
+	{
+		using Clock = std::chrono::steady_clock;
+		static std::unordered_map<RE::FormID, Clock::time_point> next;
+		auto* ui = RE::UI::GetSingleton();
+		if (!Settings::Get().othersTreat || g_known.empty() || (ui && ui->GameIsPaused()))
+			return;
+		const auto now = Clock::now();
+		const auto near_ = Scars::Wounded();
+		if (next.size() > 256)
+			next.clear();
+		for (const auto id : near_) {
+			auto* who = RE::TESForm::LookupByID<RE::Actor>(id);
+			if (!who || !who->Is3DLoaded() || who->IsDead() || who->IsChild())
+				continue;
+			const auto [it, first] = next.try_emplace(id, now + 10s + std::chrono::seconds(id % 10));  // not all at the same time
+			if (who->IsInCombat()) {
+				it->second = now + 10s + std::chrono::seconds(id % 10);  // a moment to breathe after a fight
+				continue;
+			}
+			if (first || now < it->second)
+				continue;
+			const auto* state = who->AsActorState();
+			if (who->IsMoving() || state->IsWeaponDrawn() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal)
+				continue;  // later, when they stand still
+			it->second = now + 20s;
+			const auto has = who->GetInventoryCounts([](RE::TESBoundObject& o) { return std::ranges::any_of(g_known, [&](const Known& k) { return k.form == &o; }); });
+			for (const bool balm : { false, true }) {
+				const auto mark = Scars::WorstOf(id, balm);
+				const auto with = mark ? std::ranges::find_if(g_known, [&](const Known& k) {
+					const auto f = has.find(k.form);
+					return k.balm == balm && f != has.end() && f->second > 0;
+				}) : g_known.end();
+				if (with == g_known.end() || !Scars::TreatOther(id, mark, balm, with->power))
+					continue;
+				who->RemoveItem(with->form, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+				logger::info("care: {} ({:08X}) uses {} on scar {}", who->GetName(), id, with->form->GetName(), mark);
+				if (who->IsPlayerTeammate())
+					Tell(std::format("{} {}", who->GetName(), balm ? T("spreads a balm on a scar", "met du baume sur une marque") : T("bandages a wound", "bande une plaie")));
+				return;  // one at a time
+			}
+		}
+	}
+
 	void Connect()
 	{
 		Read();
+		Translate();
 		REL::Relocation<std::uintptr_t> vtbl{ RE::InventoryMenu::VTABLE[0] };
 		AcceptHook::func = vtbl.write_vfunc(0x1, AcceptHook::thunk);
 		if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
 			events->AddEventSink<RE::TESMagicEffectApplyEvent>(HealSink::Get());
 			events->AddEventSink<RE::TESEquipEvent>(UseSink::Get());
+			if (!g_soothing.empty())
+				events->AddEventSink<RE::TESContainerChangedEvent>(BrewSink::Get());
 		}
 	}
 
@@ -399,6 +626,42 @@ namespace PCS::Care
 			Tell(a_balm ? T("No balm, or not on this one now", "Pas de baume, ou pas sur celle-ci maintenant") : T("No bandage, or not on this one now", "Pas de bandage, ou pas sur celle-ci maintenant"));
 	}
 
+	void Unwrap(std::uint32_t a_mark)
+	{
+		if (Busy())
+			return;
+		const int done = Scars::Unbandage(a_mark);
+		if (!done)
+			return Tell(T("No bandage to take off", "Aucun bandage à retirer"));
+		RE::PlaySound("ITMClothingDownSD");
+		Tell(done == 2 ? T("Bandage off: the wound is still open", "Bandage retiré : la plaie est encore ouverte") : T("Bandage off: it has closed to a scab", "Bandage retiré : la plaie a formé une croûte"));
+	}
+
+	void ChooseUnwrap()
+	{
+		if (Busy())
+			return;
+		const auto list = Wrapped();
+		if (list.empty())
+			return Tell(T("No bandage to take off", "Aucun bandage à retirer"));
+		std::vector<std::uint32_t> ids;
+		RE::BSTArray<RE::BSString> buttons;
+		for (auto& w : list) {
+			if (ids.size() == 6)  // the box has room for no more: the worst ones
+				break;
+			ids.push_back(w.id);
+			buttons.push_back(RE::BSString(Named(w).c_str()));
+		}
+		if (list.size() > 1) {
+			ids.push_back(0);
+			buttons.push_back(RE::BSString(T("All of them", "Tous")));
+		}
+		buttons.push_back(RE::BSString(T("Leave them on", "Les laisser")));
+		RE::BSString                                     body(T("Which bandage do you take off? A wound still open will hurt again. The used cloth is lost.", "Quel bandage retirer ? Une plaie encore ouverte refera mal. Le tissu usé est perdu."));
+		RE::BSTSmartPointer<RE::IMessageBoxCallback> then(new UnwrapBox(std::move(ids)));
+		RE::MessageBoxMenu::Create(body, then, 0, 0, 10, buttons);
+	}
+
 	void GiveForTest()
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -409,6 +672,9 @@ namespace PCS::Care
 				player->AddObjectToContainer(it->form, nullptr, 2, nullptr);
 				RE::SendUIMessage::SendInventoryUpdateMessage(player, it->form);
 			}
+		if (!g_tools.empty())
+			if (auto* tool = RE::TESForm::LookupByID<RE::TESBoundObject>(*g_tools.rbegin()))
+				player->AddObjectToContainer(tool, nullptr, 1, nullptr);
 		SKSE::GetTaskInterface()->AddTask(Count);
 	}
 

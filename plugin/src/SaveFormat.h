@@ -9,7 +9,7 @@
 
 namespace PCS::SaveFormat
 {
-	inline constexpr std::uint32_t kVersion = 4, kMost = 256;
+	inline constexpr std::uint32_t kVersion = 4, kMost = 256;  // 0.9.34 adds a field and keeps 4: the size of one mark tells, an older DLL still reads it
 
 	template <class F>
 	void Fields(Skin::Mark& m, F&& f)
@@ -55,6 +55,11 @@ namespace PCS::SaveFormat
 		f(m.care);
 		f(m.cared);
 	}
+	template <class F>
+	void Dressing(Skin::Mark& m, F&& f)  // 0.9.34
+	{
+		f(m.eased);
+	}
 	inline std::uint32_t SizeOfOne(int a_version)
 	{
 		Skin::Mark    m;
@@ -67,6 +72,8 @@ namespace PCS::SaveFormat
 			Most(m, add);
 		if (a_version >= 4)
 			Care(m, add);
+		if (a_version >= 5)
+			Dressing(m, add);
 		return n;
 	}
 
@@ -80,12 +87,13 @@ namespace PCS::SaveFormat
 		if (a_marks.size() > kMost)
 			a_marks.resize(kMost);
 		put(static_cast<std::uint32_t>(a_marks.size()));
-		put(SizeOfOne(4));
+		put(SizeOfOne(5));
 		for (auto& m : a_marks) {
 			Fields(m, [&](auto& x) { put(x); });
 			More(m, [&](auto& x) { put(x); });
 			Most(m, [&](auto& x) { put(x); });
 			Care(m, [&](auto& x) { put(x); });
+			Dressing(m, [&](auto& x) { put(x); });
 		}
 		return out;
 	}
@@ -122,6 +130,8 @@ namespace PCS::SaveFormat
 				Most(m, [&](auto& x) { take(x); });
 			if (size >= SizeOfOne(4))
 				Care(m, [&](auto& x) { take(x); });
+			if (size >= SizeOfOne(5))
+				Dressing(m, [&](auto& x) { take(x); });
 			at = start + size;
 			const float all[]{ m.w[0], m.w[1], m.w[2], m.span, m.turn[0], m.turn[1], m.half, m.wide, m.deep, m.age, m.seed, m.strength, m.born, m.rate, m.care, m.cared };
 			const bool  fine = std::all_of(std::begin(all), std::end(all), [](float x) { return std::isfinite(x); }) && Skin::Sane(m.at) && std::fabs(Skin::Len(m.way) - 1) < 0.05f &&
@@ -138,6 +148,7 @@ namespace PCS::SaveFormat
 			m.rate = std::clamp(m.rate, 1.0f, 6.0f);
 			m.care = std::clamp(m.care, 0.0f, 1.0f);
 			m.head = m.head ? 1 : 0;
+			m.eased = m.eased == 1 && m.rate > 1.01f ? 1 : 0;
 			m.fate = m.fate > 2 ? 0 : m.fate;
 			out.push_back(m);
 		}

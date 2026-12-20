@@ -30,6 +30,12 @@ namespace PCS::Render
 	// main thread. Paints the scars of a skin, into io_to when it has the right size. False: not ready yet (the game starts), ask again
 	bool Paint(const std::shared_ptr<const Skin::Mesh>& a_mesh, std::shared_ptr<Bake::Geometry>& io_loaded, const Bake::Data& a_data, int a_most, float a_fine, std::shared_ptr<Bake::Target>& io_to, Bake::Area a_where = {}, float* o_share = nullptr);
 
+	// ENB edition 0.2.4, main thread: the shaders made ready before the first wound (a hitch at the main menu, not in a fight)
+	void Warm();
+	// ENB edition 0.2.4, main thread, before Paint: the same skin, its vertices moved (a face that speaks): told to the buffers it has, on the
+	// render thread. False: not the same vertices and triangles, load it again
+	bool Reshape(const Skin::Mesh& a_mesh, const std::shared_ptr<Bake::Geometry>& a_loaded);
+
 	// ENB edition, main thread, after Paint: the skin's colour and normal (as the game holds them; its specular map) with the scars of
 	// a_scars, into io (a new one when their sizes change: the one drawn now is left as it is). False: not ready, or not done
 	bool Merge(const std::shared_ptr<Bake::Geometry>& a_g, const std::shared_ptr<Bake::Target>& a_scars, const Merge::Sources& a_s, std::shared_ptr<Merge::Merged>& io);

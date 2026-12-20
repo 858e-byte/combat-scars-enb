@@ -52,6 +52,23 @@ namespace PCS::Malus
 		return w * (1.0f - std::clamp(m.care, 0.0f, 1.0f));
 	}
 
+	// 0.9.31: a leg that will not run: an open, serious wound there (Sprint.h). A bandage takes one degree off (Rules::Bandage): a serious one
+	// is light then, and lets go; a deep one is still serious, and hurts until it is a scab. 0: none, 1: one without a bandage, 2: all bandaged
+	inline int LegGivesWay(const std::vector<Skin::Mark>& a_marks)
+	{
+		int hurt = 0;
+		for (auto& m : a_marks) {
+			if (m.age >= 1.0f || m.level < Rules::kSerious || m.strength <= 0.0f || Rules::IsBruise(m))
+				continue;
+			if (const int part = Rules::PartAt(m.at, m.face, m.head != 0); part == Rules::kLegs || part == Rules::kFeet) {
+				if (m.rate <= 1.01f)
+					return 1;
+				hurt = 2;
+			}
+		}
+		return hurt;
+	}
+
 	inline Result Of(const std::vector<Skin::Mark>& a_marks, float a_strength)
 	{
 		Result r;

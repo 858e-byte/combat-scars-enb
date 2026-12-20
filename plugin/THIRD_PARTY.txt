@@ -4,4 +4,5 @@ Built with:
 - SKSE Menu Framework's public API header, by Thiago099 (the framework itself is installed by the player)
 - Core Impact Framework's public API header, GPL-3.0 (the framework itself is optional, installed by the player)
 - parts of Procedural Armor Destruction, by the same author (GPL-3.0-or-later)
+- Open Animation Replacer's API files (src/oar, by ersh1, GPL-3.0 with its Modding and Linking Exceptions): https://github.com/ersh1/OpenAnimationReplacer
 No texture, mesh or code of another scar mod is in it.

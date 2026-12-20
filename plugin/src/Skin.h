@@ -42,9 +42,29 @@ namespace PCS::Skin
 		std::vector<V3>                           pos;
 		std::vector<std::array<std::uint16_t, 3>> tris;
 		std::vector<float>                        uv;  // two a vertex: where it is on the skin's texture (empty: not known)
+		V3                                        lift;  // ENB edition 0.2.4: added to `pos` by Lift (below); its bones know the vertices without it
 		// the same skin, however shaped: its count of vertices and of triangles
 		std::uint64_t Kind() const { return (static_cast<std::uint64_t>(pos.size()) << 32) | tris.size(); }
 	};
+
+	// ENB edition 0.2.4: the game's own bodies, hands, feet and armours tell their vertices from the neck (feet at z -120, neck at 0),
+	// where 3BA, HIMBO and UBE tell them from the ground (feet at 0, neck at 120). Everything here (the parts of the body, the bandages,
+	// the spells' zones, the test places) counts from the ground. The shift is the one in the game's files (NiSkinData's transform)
+	inline constexpr V3    kFromNeck{ 0.0f, -1.5475f, 120.3436f };
+	// A head is told from its own bone in the game, whatever the body (-11 to 11), and from the ground it is at 109 to 132
+	inline constexpr float kBelow = -3.0f, kHeadBelow = 60.0f;  // no body's skin, no head told from the ground is that low
+	// not for a beast
+	inline void Lift(Mesh& io, bool a_head)
+	{
+		double sum = 0;
+		for (auto& p : io.pos)
+			sum += p.z;
+		if (io.pos.empty() || sum / static_cast<double>(io.pos.size()) > (a_head ? kHeadBelow : kBelow))
+			return;
+		for (auto& p : io.pos)
+			p = p + kFromNeck;
+		io.lift = kFromNeck;
+	}
 
 	inline constexpr float kNotTold = -1e6f;  // a save of the 0.1
 
@@ -73,6 +93,8 @@ namespace PCS::Skin
 		float                        care = 0;             // how much of it balms have taken away: 1 is all
 		float                        cared = kNotTold;     // the day of the last balm
 		float                        born = kNotTold;      // the day of the game it was made (before the first day for an old one)
+		// 0.9.34
+		std::uint32_t                eased = 0;            // 1: its bandage took one degree off; off while still open, it comes back
 	};
 
 	struct Placed  // what the shader needs

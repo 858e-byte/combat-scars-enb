@@ -1,7 +1,7 @@
 # Combat Scars, ENB edition - builds the test zip in plugin\dist (install it with Vortex or MO2)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$ver = '0.2.3'
+$ver = '0.2.4'
 $stage = "$root\dist\stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force "$stage\SKSE\Plugins", "$stage\Shaders\PCS" | Out-Null
@@ -9,6 +9,7 @@ Copy-Item "$root\build\windows\x64\release\ProceduralCombatScarsENB.dll", "$root
 # no Scars.hlsli: nothing goes into the game's shaders; only the painting and the merging, compiled here
 Copy-Item "$root\shaders\PCS\Bake_vs.cso", "$root\shaders\PCS\Bake_ps.cso", "$root\shaders\PCS\Bake_slope.cso", "$root\shaders\PCS\Merge_*.cso" "$stage\Shaders\PCS\"
 Copy-Item "$root\data\ProceduralCombatScarsENB_DISTR.ini" "$stage\"
+Copy-Item -Recurse "$root\data\meshes", "$root\data\textures" "$stage\"  # the roll of bandage held in the hand
 Copy-Item "$root\LICENSE.txt", "$root\THIRD_PARTY.txt" "$stage\"
 $zip = "$root\dist\CombatScarsENB_$ver.zip"
 if (Test-Path $zip) { Remove-Item $zip }

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "Infection.h"
+
 namespace PCS
 {
 	struct Settings
@@ -21,6 +23,7 @@ namespace PCS
 		float spread = 0.7f;       // how often a blow leaves a second wound elsewhere: arms, back, head, legs
 		float healing = 1.0f;      // x the speed of healing
 		bool  realTime = true;     // healing takes the days it takes in life; false: shortened
+		bool  melt = true;         // 0.9.29: no room left: small old marks near one another become one patch (Melt.h)
 		int   permanent = 1;       // 0 never, 1 by the wound, 2 always
 		bool  armour = true;       // an armour on the way stops it (a hole in it lets it through)
 		float bladeReach = 20.0f;  // the skin nearest to the weapon is struck when it is that near (units); 0: at random, as in 0.9.0
@@ -32,11 +35,31 @@ namespace PCS
 		bool  goreFace = true;     // on the face too, split ears included
 		bool  potions = true;      // potions and healing spells close the wounds
 		bool  fromBag = true;      // a bandage or a balm chosen in the inventory is put on
+		bool  othersTreat = true;  // 0.9.36: followers and people treat their own wounds, out of a fight, with what they carry
+		bool  clothInHand = true;  // 0.9.34: a roll of cloth in the hand while a bandage is put on, taken off (with our poses)
+		bool  remarks = true;      // 0.9.27: people near remark on the player's wounds (text)
+		float remarkGap = 90.0f;   // seconds between two remarks, at least
+		// 0.9.28: with Dirt and Blood or Bathing in Skyrim only (Dirt.h)
+		bool  dirtSlows = true;     // a dirty, unbandaged wound heals half as fast
+		bool  dirtBlood = true;     // a serious wound bloodies the skin (Dirt and Blood)
+		// 0.9.28: infections (Infection.h), off unless chosen
+		bool  infects = false;
+		float infectStrength = 1.0f;   // x every risk
+		float infectBandaged = 0.2f;   // x under a bandage
+		float infectFilthy = 3.0f;     // x on the dirtiest skin
+		int   infectMost = 1;          // diseases from wounds at the same time, at most
+		std::array<float, Infection::kKinds> infectRisk = []() {  // % a day, by kind of wound
+			std::array<float, Infection::kKinds> r{};
+			for (int k = 0; k < Infection::kKinds; ++k)
+				r[k] = Infection::kInfo[k].risk;
+			return r;
+		}();
 		// 0.9.6: which wounds are made at all (the face and gore have their own)
 		bool  cuts = true, blunt = true, beasts = true, gaping = true, burns = true, cold = true, lightning = true, rot = true, strange = true;
 		// 0.9.6: fresh wounds slow the body down (off unless chosen)
 		bool  malus = false;
 		float malusStrength = 1.0f;  // x the maluses, 0 to 2
+		bool  noSprint = false;      // 0.9.30: no sprint on a badly wounded leg (Sprint.h), off unless chosen
 		// 0.9.11: who may be marked, where, how badly: 0 the player, 1 followers, 2 other people, 3 beasts. -1: as the older keys said
 		struct Group
 		{
@@ -90,9 +113,23 @@ namespace PCS
 			f("Healing", "fSpeed", healing);
 			f("Healing", "bRealTime", realTime);
 			f("Healing", "iPermanent", permanent);
+			f("Healing", "bMeltOld", melt);
 			f("Care", "bPotionsClose", potions);
 			f("Care", "bFromInventory", fromBag);
 			f("Care", "iCareKey", careKey);
+			f("Care", "bClothInHand", clothInHand);
+			f("Care", "bOthersTreat", othersTreat);
+			f("Remarks", "bEnabled", remarks);
+			f("Remarks", "fSecondsBetween", remarkGap);
+			f("Dirt", "bSlowHealing", dirtSlows);
+			f("Dirt", "bWoundsBleed", dirtBlood);
+			f("Infection", "bEnabled", infects);
+			f("Infection", "fStrength", infectStrength);
+			f("Infection", "fBandaged", infectBandaged);
+			f("Infection", "fFilthy", infectFilthy);
+			f("Infection", "iMost", infectMost);
+			for (int k = 0; k < Infection::kKinds; ++k)
+				f("Infection", Infection::kInfo[k].key, infectRisk[k]);
 		f("Kinds", "bCuts", cuts);
 		f("Kinds", "bBlunt", blunt);
 		f("Kinds", "bBeasts", beasts);
@@ -115,6 +152,7 @@ namespace PCS
 		f("ENB", "bSpecular", enbSpecular);
 		f("Malus", "bEnabled", malus);
 		f("Malus", "fStrength", malusStrength);
+		f("Malus", "bNoSprint", noSprint);
 			f("Test", "iSmallCutKey", smallKey);
 			f("Test", "iBigCutKey", bigKey);
 			f("Test", "iAgeKey", ageKey);
@@ -144,6 +182,12 @@ namespace PCS
 			keep(healing, 0.0f, 20.0f, 1.0f);
 			keep(malusStrength, 0.0f, 2.0f, 1.0f);
 			keep(bladeReach, 0.0f, 60.0f, 20.0f);
+			keep(infectStrength, 0.0f, 10.0f, 1.0f);
+			keep(infectBandaged, 0.0f, 1.0f, 0.2f);
+			keep(infectFilthy, 1.0f, 10.0f, 3.0f);
+			infectMost = std::clamp(infectMost, 1, 6);
+			for (int k = 0; k < Infection::kKinds; ++k)
+				keep(infectRisk[k], 0.0f, 100.0f, Infection::kInfo[k].risk);
 			most = std::clamp(most, 16, 128);
 			permanent = std::clamp(permanent, 0, 2);
 			gore = std::clamp(gore, 0, 3);

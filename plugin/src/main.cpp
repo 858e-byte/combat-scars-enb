@@ -3,14 +3,33 @@
 // Licensed under the GNU General Public License, version 3 or (at your option) any later version.
 // This program comes WITHOUT ANY WARRANTY. See LICENSE.txt or <https://www.gnu.org/licenses/>.
 //
-// 0.9.22: the fine detail at the screen's own sharpness (Scars.hlsli PCS_Micro, kLayout 6): grain of a crust, a char's cracks, frost's crystals, acid's pits, a raw wound's glints, read from the painting's colour and gloss; lava, shadow, necrotic, arcane, astral and tentacles painted more truly. 0.9.21: a blow placed faster in a crowded fight (the log of 16/12: 6.5 ms a blow, 4.3 of it reading and posing the skins): half-floats from a table, the posed copy without its texture places, a piece made again (PAD own body) taken as one read already. 0.9.20: a skin made anew by another mod (Procedural Armor Destruction's "PAD own body", at each blow) takes the painting of the one it replaces. 0.9.19: every wound drawn more truly (16/12: "not natural"): Plaies120 without the salmon outline, the stripes and the square runs (thin runs from the lower edge), crusts, new skin, grazes, bruises, cold fire, sun, blisters, frost, acid, the gut and the teeth. 0.9.18: the true strength of a blow on others (the health it took), fur shells open along the cut (kLayout 5), a skin that comes back keeps its paint (no more drops of 30 to 50 ms each second). 0.9.17: the shader cache of before asks to be cleared (kLayout 4); documentation. 0.9.16: the code put into Community Shaders 2.0.6, its Lite build and Bottled Shaders 2.0.14 too (none of the marks was drawn with 2.0.6). 0.9.15: a new wound always gets onto a full follower or person (a follower: 48 marks). 0.9.14: extreme gore (Ripped.hlsli): skin torn off wide with the gut, a face torn to the teeth. 0.9.13: a beast struck "on the head" is marked anywhere (it was not at all), no skin inside a mouth, what a beast wears is not its skin. 0.9.12: beasts' own wounds: as large as the beast, blood in the fur, fur parted then grown back pale, seen on the fur shells, mirrored flanks kept whole; no dragon. 0.9.11: marks drawn on beasts (the shader on every skin), a beast's body told from its fur by transparency, maluses twice as strong, a balm refused is said. 0.9.10: blows on armour read faster (pieces kept, rays through their box), the face read again only when its marks change, maluses a share of the value without them, a button to try the care. 0.9.9: the 120 shapes of Plaies120. 0.9.8: nineteen wounds of the catalogue, the bandage told by the seed. 0.9.7: three more gore wounds. 0.9.6: maluses, kinds of wounds. 0.9.5: the weapon's way searched fast, the back from behind, scabs opened again. 0.9.4: an enchanted weapon's element along its cut. 0.9.3: blunt blows swell. 0.9.2: the skin's grain through the wounds, smooth relief. 0.9.1: the skin nearest to the weapon, up to 128 marks, fire and lava apart. 0.8.0: scars on people, bandages drawn, a truer flesh. 0.7.0: the weapon's way. 0.6.0: care (Care.cpp). 0.5.0: many more marks, the true strength of a blow, the axis by the edge or the swing. 0.4.0: torn skin, open flesh, split ears (Torn.hlsli, Rules.h GoreOf). 0.3.0: spells too (Magic.h: which scar; Zones.hlsli: its look). 0.2.0: the blows of weapons, claws and arrows leave scars where they land on bare skin (Hits.cpp, Scars.cpp Take), by the rules of
+// ENB edition 0.2.4: all that the main mod gained from 0.9.23 to 0.9.37 (below), but what is only for Community Shaders' shaders; the game's
+// own bodies and every head, told from the neck or the head's bone, are counted from the ground (Skin.h Lift): their parts were all "feet"
+// 0.9.37: our own white roll of bandage in the hand, and what is held no longer drawn faded out
+// 0.9.36: the gesture of a balm, its pot in the hand
+// 0.9.34: a bandage can be taken off (menu, inventory), PCS_Treating: the gesture of it; the optional Care add-on's objects
+// 0.9.33: the neck and the chest told apart (the forehead is the skull's); the test button "poisoned veins" makes a poisoned wound
+// 0.9.32: the OAR conditions tell finer places (wrist, elbow, shoulder, thigh, shin, ribs, belly, face, skull) and the worst wound (PCS_Worst)
+// 0.9.31: no sprint on a badly wounded leg, if chosen (Sprint.h); a deep wound hurts until it closes, bandaged or not
+// 0.9.29: no room left: small old marks near one another melt into one patch of scarred skin (Melt.h)
+// 0.9.28: the OAR conditions tell the left side from the right ("left arm"); with Dirt and Blood or Bathing in Skyrim (Dirt.cpp): dirty
+// wounds heal slower, serious ones bloody the skin, washing cleans them; infections if chosen, by the
+// kind of wound (Infection.h), with a list of diseases that can be added to
+// 0.9.27: conditions for Open Animation Replacer (Oar.cpp: PCS_Wound, PCS_Bandaged, PCS_Burned, PCS_Poisoned), read from a summary the main
+// thread publishes; people near remark on the player's wounds, text only for now (Remarks.cpp)
+// 0.9.26: a cure for poison (any effect that cures it: the game's potions, an antidote, a poultice) takes most of the fever out of
+// poisoned open wounds and scabs and pales their veins (Scars::Antidote); Herbal Drinks and Poultices' poultice and Scorched's salve are balms
+// 0.9.25: the scars in one texture of three layers, read in t29 (kLayout 7): Bottled Shaders 2.0.17 took t122 to t124 for its fur and night eye, and nothing showed; a tattoo reads a copy of the first layer; a half-minute count of the draws that got the scars, by skin (UBE bodies unseen). 0.9.23: Open Shaders 2.27 takes the scars (InjectCore.h kColourOpen: its FaceGen tint, ACEScg colours in linear lighting); Rogue Shaders 1.5.0 already did. 0.9.22: the fine detail at the screen's own sharpness (Scars.hlsli PCS_Micro, kLayout 6): grain of a crust, a char's cracks, frost's crystals, acid's pits, a raw wound's glints, read from the painting's colour and gloss; lava, shadow, necrotic, arcane, astral and tentacles painted more truly. 0.9.21: a blow placed faster in a crowded fight (the log of 16/12: 6.5 ms a blow, 4.3 of it reading and posing the skins): half-floats from a table, the posed copy without its texture places, a piece made again (PAD own body) taken as one read already. 0.9.20: a skin made anew by another mod (Procedural Armor Destruction's "PAD own body", at each blow) takes the painting of the one it replaces. 0.9.19: every wound drawn more truly (16/12: "not natural"): Plaies120 without the salmon outline, the stripes and the square runs (thin runs from the lower edge), crusts, new skin, grazes, bruises, cold fire, sun, blisters, frost, acid, the gut and the teeth. 0.9.18: the true strength of a blow on others (the health it took), fur shells open along the cut (kLayout 5), a skin that comes back keeps its paint (no more drops of 30 to 50 ms each second). 0.9.17: the shader cache of before asks to be cleared (kLayout 4); documentation. 0.9.16: the code put into Community Shaders 2.0.6, its Lite build and Bottled Shaders 2.0.14 too (none of the marks was drawn with 2.0.6). 0.9.15: a new wound always gets onto a full follower or person (a follower: 48 marks). 0.9.14: extreme gore (Ripped.hlsli): skin torn off wide with the gut, a face torn to the teeth. 0.9.13: a beast struck "on the head" is marked anywhere (it was not at all), no skin inside a mouth, what a beast wears is not its skin. 0.9.12: beasts' own wounds: as large as the beast, blood in the fur, fur parted then grown back pale, seen on the fur shells, mirrored flanks kept whole; no dragon. 0.9.11: marks drawn on beasts (the shader on every skin), a beast's body told from its fur by transparency, maluses twice as strong, a balm refused is said. 0.9.10: blows on armour read faster (pieces kept, rays through their box), the face read again only when its marks change, maluses a share of the value without them, a button to try the care. 0.9.9: the 120 shapes of Plaies120. 0.9.8: nineteen wounds of the catalogue, the bandage told by the seed. 0.9.7: three more gore wounds. 0.9.6: maluses, kinds of wounds. 0.9.5: the weapon's way searched fast, the back from behind, scabs opened again. 0.9.4: an enchanted weapon's element along its cut. 0.9.3: blunt blows swell. 0.9.2: the skin's grain through the wounds, smooth relief. 0.9.1: the skin nearest to the weapon, up to 128 marks, fire and lava apart. 0.8.0: scars on people, bandages drawn, a truer flesh. 0.7.0: the weapon's way. 0.6.0: care (Care.cpp). 0.5.0: many more marks, the true strength of a blow, the axis by the edge or the swing. 0.4.0: torn skin, open flesh, split ears (Torn.hlsli, Rules.h GoreOf). 0.3.0: spells too (Magic.h: which scar; Zones.hlsli: its look). 0.2.0: the blows of weapons, claws and arrows leave scars where they land on bare skin (Hits.cpp, Scars.cpp Take), by the rules of
 // Rules.h; they heal with the days of the game. 
+#include "Oar.h"
 #include "Care.h"
+#include "Dirt.h"
 #include "Hits.h"
 #include "Menu.h"
 #include "Render.h"
 #include "Scars.h"
 #include "Settings.h"
+#include "Sprint.h"
 
 #include <filesystem>
 
@@ -83,6 +102,7 @@ namespace
 				logger::error("Combat Scars (the Community Shaders edition) is installed too: keep only one of the two");
 				g_twice = true;
 			}
+			PCS::Oar::Register();  // OAR reads its conditions right after this message
 			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			PCS::Render::InstallHooks();
@@ -91,6 +111,8 @@ namespace
 				input->AddEventSink(InputSink::Get());
 			PCS::Hits::Connect();
 			PCS::Care::Connect();
+			PCS::Dirt::Connect();
+			PCS::Sprint::Install();
 			PCS::Menu::Register();
 			break;
 		case SKSE::MessagingInterface::kNewGame:
@@ -115,7 +137,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	KeepLogs();
 	SKSE::Init(a_skse);
 	PCS::Settings::Get().Load();
-	logger::info("Combat Scars ENB edition 0.2.3 loaded (from Procedural Combat Scars 0.9.22)");
+	logger::info("Combat Scars ENB edition 0.2.4 loaded (from Procedural Combat Scars 0.9.37)");
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	if (auto ser = SKSE::GetSerializationInterface()) {
 		ser->SetUniqueID('PCSx');

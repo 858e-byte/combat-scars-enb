@@ -334,7 +334,7 @@ namespace PCS::Oar
 			// ENB edition: told under the main mod's name and the version it comes from, which the Poses add-on and the animation patches ask
 			// for ("requiredPlugin"): the same add-ons serve both editions (never installed together)
 			auto*      api = OAR_API::Conditions::GetAPI();
-			const auto done = api ? api->AddCustomCondition(SKSE::GetPluginHandle(), "ProceduralCombatScars", REL::Version(0, 9, 37, 0), T::CONDITION_NAME.data(), ::Conditions::CustomCondition::GetFactory<T>()) :
+			const auto done = api ? api->AddCustomCondition(SKSE::GetPluginHandle(), "ProceduralCombatScars", REL::Version(0, 9, 39, 0), T::CONDITION_NAME.data(), ::Conditions::CustomCondition::GetFactory<T>()) :
 			                        OAR_API::Conditions::APIResult::Failed;
 			switch (done) {
 			case OAR_API::Conditions::APIResult::OK:

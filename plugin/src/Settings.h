@@ -44,6 +44,7 @@ namespace PCS
 		bool  clothInHand = true;  // 0.9.34: a roll of cloth in the hand while a bandage is put on, taken off (with our poses)
 		bool  remarks = true;      // 0.9.27: people near remark on the player's wounds (text)
 		float remarkGap = 90.0f;   // seconds between two remarks, at least
+		bool  mockery = true;      // 0.9.38: some mock, rivals are glad of it
 		// 0.9.28: with Dirt and Blood or Bathing in Skyrim only (Dirt.h)
 		bool  dirtSlows = true;     // a dirty, unbandaged wound heals half as fast
 		bool  dirtBlood = true;     // a serious wound bloodies the skin (Dirt and Blood)
@@ -132,6 +133,7 @@ namespace PCS
 			f("Care", "bOthersTreat", othersTreat);
 			f("Remarks", "bEnabled", remarks);
 			f("Remarks", "fSecondsBetween", remarkGap);
+			f("Remarks", "bMockery", mockery);
 			f("Dirt", "bSlowHealing", dirtSlows);
 			f("Dirt", "bWoundsBleed", dirtBlood);
 			f("Infection", "bEnabled", infects);

@@ -10,6 +10,7 @@
 #include "FormsRules.h"
 #include "MalusApply.h"
 #include "Render.h"
+#include "Remarks.h"
 #include "Rules.h"
 #include "Scars.h"
 #include "Settings.h"
@@ -406,8 +407,12 @@ namespace PCS::Menu
 			UI::Checkbox(T("Followers and people treat their own wounds (with the bandages and balms they carry)", "Suivants et PNJ soignent leurs plaies (avec les bandages et baumes qu'ils portent)"), &s.othersTreat);
 			UI::Checkbox(T("The cloth or the balm pot in the hand while treating (with the Poses add-on)", "Le tissu ou le pot de baume dans la main pendant les soins (avec l'add-on des poses)"), &s.clothInHand);
 			UI::Checkbox(T("People remark on your wounds", "Les gens remarquent tes blessures"), &s.remarks);
-			if (s.remarks)
+			if (s.remarks) {
 				UI::SliderFloat(T("Seconds between two remarks", "Secondes entre deux remarques"), &s.remarkGap, 20.0f, 600.0f, "%.0f");
+				UI::Checkbox(T("Some mock you, rivals are glad of it", "Certains se moquent de toi, tes rivaux s'en réjouissent"), &s.mockery);
+				if (UI::Button(T("Test: the nearest person speaks now", "Essai : la personne la plus proche parle"), UI::ImVec2{ 340.0f, 0.0f }))
+					Do([]() { Remarks::Now(); });
+			}
 			if (Dirt::Here()) {  // 0.9.28: Dirt and Blood, Bathing in Skyrim
 				UI::SeparatorText(T("Dirt (Dirt and Blood, Bathing in Skyrim)", "Saleté (Dirt and Blood, Bathing in Skyrim)"));
 				UI::Checkbox(T("Dirty wounds heal half as fast, unless bandaged", "Les plaies sales guérissent deux fois moins vite, sauf bandées"), &s.dirtSlows);

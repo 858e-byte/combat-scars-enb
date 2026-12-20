@@ -237,6 +237,12 @@ namespace PCS::Dirt
 
 	bool Here() { return g_hasBlood || g_hasBath; }
 
+	bool Foul()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		return player && (Dirty(player) || (Settings::Get().infects && std::ranges::any_of(g_sick, [&](auto& s) { return player->HasSpell(s.spell); })));
+	}
+
 	void Forget()
 	{
 		g_day = -1.0f;

@@ -15,6 +15,7 @@ namespace PCS::Dirt
 	void Connect();                              // kDataLoaded: which of them is there
 	bool Here();                                 // at least one is
 	void Forget();                               // a new game, a load
+	bool Foul();                                 // 0.9.38: the player is dirty, or ill of a wound. Main thread
 	void Bled(int a_level);                      // a blow has just opened the player's skin (Rules::Level)
 	float Risk(const Skin::Mark& a_mark);        // of an infection, a day (0 to 1); 0 when they are off. Main thread
 	void Tick(std::vector<Skin::Mark>& io_marks);  // main thread, about once a second: the player's marks

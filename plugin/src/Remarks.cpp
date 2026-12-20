@@ -3,10 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Remarks.h"
 
-#include "Magic.h"
-#include "Rules.h"
+#include "Dirt.h"
+#include "RemarkPick.h"
 #include "Scars.h"
-#include "RemarkLines.h"
 #include "Settings.h"
 
 #include <chrono>
@@ -19,10 +18,6 @@ namespace PCS::Remarks
 	{
 		using namespace std::chrono_literals;
 		using Clock = std::chrono::steady_clock;
-
-		// what shows, by priority: the lines' kinds (RemarkLines.h, from plugin\voices\lines.tsv)
-		using What = Kind;
-		constexpr What kNothing = kKinds;
 
 		struct Pending
 		{
@@ -37,16 +32,6 @@ namespace PCS::Remarks
 			return r;
 		}
 		float Roll() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(Rng()); }
-		// one of that kind's lines, at random: its row in kLines (the add-on's topic of the same number)
-		int Pick(Kind a_kind)
-		{
-			int n = 0, chosen = -1;
-			for (int i = 0; i < static_cast<int>(std::size(kLines)); ++i)
-				if (kLines[i].kind == a_kind && std::uniform_int_distribution<int>(0, n++)(Rng()) == 0)
-					chosen = i;
-			return chosen;
-		}
-
 		// may that part be seen: no armour or clothes over it
 		bool Shows(RE::Actor* a_player, int a_part)
 		{
@@ -66,35 +51,83 @@ namespace PCS::Remarks
 			}
 		}
 
-		// what shows most, on the player now
-		What Showing(RE::Actor* a_player, const std::vector<Skin::Mark>& a_marks)
+		// what shows on the player now
+		Seen Showing(RE::Actor* a_player, const std::vector<Skin::Mark>& a_marks)
 		{
-			bool has[kKinds]{};
-			int  seen = 0;
-			for (auto& m : a_marks) {
-				if (m.strength <= 0.05f || Rules::IsBruise(m))
-					continue;
-				const int part = Rules::PartAt(m.at, m.face, m.head != 0);
-				if (!Shows(a_player, part))
-					continue;
-				seen += m.chop == Rules::kOldScars ? static_cast<int>(m.deep) : 1;  // a patch stands for all it took in
-				const bool burn = m.family == Magic::kFire || m.family == Magic::kColdfire || m.family == Magic::kLava || m.family == Magic::kSun || m.family == Magic::kScald;
-				if (m.age < 0.5f && m.level >= Rules::kSerious && m.rate <= 1.01f)
-					has[kFresh] = true;
-				if (burn && m.age < 2.0f)
-					has[kBurn] = true;
-				if (m.family == Magic::kVenom && m.age < 2.0f && m.care < 0.59f)
-					has[kPoison] = true;
-				if (m.rate > 1.01f && m.age < 2.0f)
-					has[kBandage] = true;
-				if (part == Rules::kHead && m.age >= 2.0f && m.level >= Rules::kSerious)
-					has[kFace] = true;
+			std::vector<Skin::Mark> shown;
+			for (auto& m : a_marks)
+				if (Shows(a_player, Rules::PartAt(m.at, m.face, m.head != 0)))
+					shown.push_back(m);
+			return See(shown, Dirt::Foul());
+		}
+
+		// the game's factions (Skyrim.esm)
+		bool In(RE::Actor* a_who, std::initializer_list<RE::FormID> a_factions)
+		{
+			return std::ranges::any_of(a_factions, [&](RE::FormID id) {
+				auto* faction = RE::TESForm::LookupByID<RE::TESFaction>(id);
+				return faction && a_who->IsInFaction(faction);
+			});
+		}
+
+		Who WhoIs(RE::Actor* a_who, RE::Actor* a_player, bool a_met)
+		{
+			Who r;
+			r.guard = In(a_who, { 0x086EEE, 0x02BE3B });                                   // IsGuard, GuardDialogue
+			r.soldier = In(a_who, { 0x02BF9A, 0x02BF9B });                                 // CWImperial, CWSons
+			const auto* cell = a_who->GetParentCell();
+			r.inn = cell && cell->IsInteriorCell() && In(a_who, { 0x05091B, 0x0DEE93 });   // JobInnkeeper, JobInnServer, in their inn
+			r.trade = !r.inn && In(a_who, { 0x051596, 0x05091D, 0x05091C, 0x051592, 0x0806A8, 0x0806A9, 0x07F6BE });  // merchant, blacksmith, apothecary, fletcher, tailor, jeweler, street vendor
+			r.healer = In(a_who, { 0x05159A, 0x0ECC44, 0x0C13FD, 0x0A2526, 0x045F61 });    // JobPriest, the temples of Whiterun, Solitude, Riften, Windhelm's priests
+			r.housecarl = In(a_who, { 0x0A2C8D });                                         // PlayerHousecarl
+			r.spouse = In(a_who, { 0x0C6472 });                                            // PlayerMarried
+			r.follower = a_who->IsPlayerTeammate();
+			r.met = a_met;
+			auto* base = a_who->GetActorBase();
+			auto* mine = a_player->GetActorBase();
+			if (auto* bond = base && mine ? RE::BGSRelationship::GetRelationship(base, mine) : nullptr) {
+				using L = RE::BGSRelationship::RELATIONSHIP_LEVEL;
+				const auto level = bond->level.get();
+				r.friendly = level <= L::kFriend;
+				r.dislikes = level >= L::kRival && !r.follower && !r.spouse;
 			}
-			has[kVeteran] = seen >= 8;
-			for (int w = 0; w < kReply; ++w)
-				if (has[w])
-					return static_cast<What>(w);
-			return kNothing;
+			const auto* voice = base ? base->voiceType : nullptr;
+			const char* name = voice ? voice->GetFormEditorID() : nullptr;
+			r.temper = TemperOf(base ? base->GetFormID() : a_who->GetFormID(), name ? name : "");
+			return r;
+		}
+
+		// 0.9.39: what a line may ask of the place and of the one who speaks
+		unsigned Around(RE::Actor* a_who, RE::Actor* a_player)
+		{
+			unsigned    b = 0;
+			const auto* cell = a_player->GetParentCell();
+			const bool  inside = cell && cell->IsInteriorCell();
+			b |= inside ? kAsksInside : kAsksOutside;
+			for (auto* l = a_player->GetCurrentLocation(); l; l = l->parentLoc) {
+				if (inside && l->HasKeywordID(0x0FC1A3))  // LocTypePlayerHouse
+					b |= kAsksHome;
+				if (l->HasKeywordID(0x013168) || l->HasKeywordID(0x013166) || l->HasKeywordID(0x013167))  // LocTypeCity, Town, Settlement
+					b |= kAsksTown;
+			}
+			if (const auto* sky = RE::Sky::GetSingleton(); !inside && sky && sky->currentWeather && sky->currentWeather->data.flags.any(RE::TESWeather::WeatherDataFlag::kSnow))
+				b |= kAsksSnow;
+			const auto* race = a_player->GetRace();
+			if (const char* id = race ? race->GetFormEditorID() : nullptr; id && std::string_view(id).starts_with("Nord"))
+				b |= kAsksNord;
+			if (In(a_who, { 0x05091D }))  // JobBlacksmith
+				b |= kAsksSmith;
+			else if (In(a_who, { 0x05091C }))  // JobApothecary
+				b |= kAsksApothecary;
+			else if (In(a_who, { 0x051596, 0x0806A8, 0x07F6BE }))  // JobMerchant, Tailor, StreetVendor
+				b |= kAsksGoods;
+			return b;
+		}
+
+		bool Dragonborn()
+		{
+			auto* rising = RE::TESForm::LookupByID<RE::TESQuest>(0x02610C);  // MQ104, Dragon Rising: the first soul taken
+			return rising && rising->IsCompleted();
 		}
 
 		// someone who could say it: near, sees the player, not busy, not hostile, a person
@@ -110,17 +143,22 @@ namespace PCS::Remarks
 		// the voice add-on's topic for that line, if it is there
 		RE::TESTopic* Topic(int a_line)
 		{
-			static RE::BGSListForm* list = nullptr;
-			static bool             looked = false;
+			static std::array<RE::BGSListForm*, std::size(kVoicePlugins)> lists{};
+			static bool                                                   looked = false;
 			if (!looked) {
 				looked = true;
+				std::size_t lines = 0;
 				if (auto* dh = RE::TESDataHandler::GetSingleton())
-					list = dh->LookupForm<RE::BGSListForm>(kVoiceList, kVoicePlugin);
-				logger::info("remarks: {}", list ? "voiced (ProceduralCombatScars - Voices.esp)" : "text only (no voice add-on)");
+					for (std::size_t i = 0; i < lists.size(); ++i)
+						if ((lists[i] = dh->LookupForm<RE::BGSListForm>(kVoiceList, kVoicePlugins[i])) != nullptr)
+							lines += lists[i]->forms.size();
+				logger::info("remarks: {} lines, {} of them voiced{}", std::size(kLines), lines, lines ? "" : " (no voice add-on: text only)");
 			}
-			if (!list || a_line < 0 || static_cast<std::size_t>(a_line) >= list->forms.size())
+			const auto part = static_cast<std::size_t>(a_line / kPerPlugin);
+			const auto at = static_cast<std::uint32_t>(a_line % kPerPlugin);
+			if (a_line < 0 || part >= lists.size() || !lists[part] || at >= lists[part]->forms.size())
 				return nullptr;
-			return list->forms[a_line] ? list->forms[a_line]->As<RE::TESTopic>() : nullptr;
+			return lists[part]->forms[at] ? lists[part]->forms[at]->As<RE::TESTopic>() : nullptr;
 		}
 
 		// the game's own ObjectReference.Say: its voice for that voice type, its lips, its subtitle
@@ -151,13 +189,93 @@ namespace PCS::Remarks
 			logger::info("remark{}: {}", voiced ? " (voiced)" : "", text);
 		}
 
-		Clock::time_point                       g_last{};
-		std::unordered_map<RE::FormID, float>   g_spokeOn;  // who said a word, the day of the game: once a day each
-		std::vector<Pending>                    g_pending;
+		Clock::time_point                     g_last{};
+		std::unordered_map<RE::FormID, float> g_spokeOn;  // who said a word, the day of the game: once a day each
+		std::vector<Pending>                  g_pending;
+		Bag                                   g_bag;
+
+		// the nearest who could speak does. a_now: the menu's, whoever spoke today, without luck
+		bool Speak(RE::Actor* a_player, const Seen& a_seen, bool a_now)
+		{
+			auto*       lists = RE::ProcessLists::GetSingleton();
+			auto*       cal = RE::Calendar::GetSingleton();
+			const float today = cal ? cal->GetDaysPassed() : 0.0f;
+			if (!lists)
+				return false;
+			struct Near
+			{
+				RE::Actor* who;
+				float      far_;
+				bool       met;
+			};
+			std::vector<RE::NiPointer<RE::Actor>> held;
+			std::vector<Near>                     near_;
+			for (auto& h : lists->highActorHandles) {
+				auto a = h.get();
+				if (!a || !CanSpeak(a.get(), a_player, 400.0f))
+					continue;
+				const auto it = g_spokeOn.find(a->GetFormID());
+				const bool met = it != g_spokeOn.end() && today >= it->second + 1.0f;
+				if (it != g_spokeOn.end() && !met && today >= it->second && !a_now)
+					continue;
+				near_.push_back({ a.get(), a->GetPosition().GetDistance(a_player->GetPosition()), met });
+				held.push_back(a);
+			}
+			std::ranges::sort(near_, {}, &Near::far_);
+			if (near_.empty() || (!a_now && Roll() > 0.6f))  // not every time one could
+				return false;
+			const auto& set = Settings::Get();
+			const auto& one = near_.front();
+			const auto  who = WhoIs(one.who, a_player, one.met);
+			const auto  have = a_seen.have | Around(one.who, a_player);
+			Kind        kind = kKinds;
+			int         line = -1;
+			for (int i = 0; i < 6 && line < 0; ++i) {  // 0.9.39: none of that kind fits here: another kind, what is seen in the end
+				kind = Choose(a_seen, who, Dragonborn(), set.mockery, i < 3 ? Roll() : 0.0f, Roll(), Roll());
+				line = g_bag.Next(kind, Rng(), have);
+				if (kind == kKinds)
+					break;
+			}
+			g_spokeOn[one.who->GetFormID()] = today;
+			if (line < 0)
+				return false;  // nothing to say: someone who dislikes the player
+			g_last = Clock::now();
+			logger::info("remark: kind {}, fits {:#x}{}{}{}{}{}{}{}{}{}", static_cast<int>(kind), have, who.guard ? ", guard" : "", who.soldier ? ", soldier" : "", who.inn ? ", inn" : "", who.trade ? ", trade" : "",
+				who.healer ? ", healer" : "", who.follower ? ", follower" : "", who.spouse ? ", spouse" : "", who.friendly ? ", friend" : who.dislikes ? ", dislikes" : "",
+				who.temper == Temper::kMocks ? ", mocks" : who.temper == Temper::kCares ? ", cares" : who.temper == Temper::kAdmires ? ", admires" : "");
+			Say(one.who, line);
+			const Kind answer = Answer(kind, Roll());
+			if (answer != kKinds && near_.size() > 1 && near_[1].who->GetPosition().GetDistance(one.who->GetPosition()) < 300.0f)
+				g_pending.push_back({ near_[1].who->CreateRefHandle(), g_bag.Next(answer, Rng(), a_seen.have | Around(near_[1].who, a_player)), Clock::now() + 3500ms });
+			return true;
+		}
+
+		const std::vector<Skin::Mark>* g_marks = nullptr;  // the player's, as Tick last had them (Scars.cpp keeps them)
+	}
+
+	void Forget()
+	{
+		g_spokeOn.clear();
+		g_pending.clear();
+	}
+
+	void Now()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player || !player->Is3DLoaded() || !g_marks)
+			return;
+		const auto seen = Showing(player, *g_marks);
+		const bool said = seen.any && Speak(player, seen, true);
+		if (!said) {
+			logger::info("remark: test, nobody spoke ({})", seen.any ? "nobody near sees the player, or nothing to say" : "no wound shows");
+			RE::SendHUDMessage::ShowHUDMessage(seen.any ? (Scars::French() ? "Personne pour parler : il faut quelqu'un à moins de 6 mètres, qui te voit" : "Nobody to speak: someone must be within 6 metres and see you") :
+														  (Scars::French() ? "Aucune plaie ne se voit" : "No wound shows"));
+		}
 	}
 
 	void Tick(const std::vector<Skin::Mark>& a_player)
 	{
+		g_marks = &a_player;
 		const auto& set = Settings::Get();
 		auto*       player = RE::PlayerCharacter::GetSingleton();
 		auto*       ui = RE::UI::GetSingleton();
@@ -168,7 +286,7 @@ namespace PCS::Remarks
 				++it;
 				continue;
 			}
-			if (auto who = it->who.get(); who && !who->IsDead() && set.remarks)
+			if (auto who = it->who.get(); who && !who->IsDead() && !who->IsInCombat() && set.remarks)
 				Say(who.get(), it->line);
 			it = g_pending.erase(it);
 		}
@@ -179,37 +297,7 @@ namespace PCS::Remarks
 		if (now - looked < 3s)
 			return;
 		looked = now;
-		const What what = Showing(player, a_player);
-		if (what == kNothing)
-			return;
-		auto* lists = RE::ProcessLists::GetSingleton();
-		auto* cal = RE::Calendar::GetSingleton();
-		const float today = cal ? cal->GetDaysPassed() : 0.0f;
-		if (!lists)
-			return;
-		RE::Actor* speaker = nullptr;
-		RE::Actor* other = nullptr;
-		float      best = 1e9f;
-		for (auto& h : lists->highActorHandles) {
-			auto a = h.get();
-			if (!a || !CanSpeak(a.get(), player, 400.0f))
-				continue;
-			const float d = a->GetPosition().GetDistance(player->GetPosition());
-			if (auto it = g_spokeOn.find(a->GetFormID()); it != g_spokeOn.end() && today - it->second < 1.0f)
-				continue;
-			if (d < best) {
-				other = speaker;
-				speaker = a.get();
-				best = d;
-			} else if (!other)
-				other = a.get();
-		}
-		if (!speaker || Roll() > 0.6f)  // not every time one could
-			return;
-		g_last = now;
-		g_spokeOn[speaker->GetFormID()] = today;
-		Say(speaker, Pick(what));
-		if (other && other->GetPosition().GetDistance(speaker->GetPosition()) < 300.0f && Roll() < 0.35f)
-			g_pending.push_back({ other->CreateRefHandle(), Pick(kReply), now + 3s });
+		if (const auto seen = Showing(player, a_player); seen.any)
+			Speak(player, seen, false);
 	}
 }

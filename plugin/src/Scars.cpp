@@ -2739,6 +2739,7 @@ namespace PCS::Scars
 	{
 		Malus::Reset();
 		Dirt::Forget();
+		Remarks::Forget();
 		Oar::Forget();
 		g_others.clear();
 		g_player.bare.reset();  // perhaps someone else

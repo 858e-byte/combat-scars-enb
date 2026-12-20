@@ -2,9 +2,9 @@
 // Copyright (C) 2026 nozarashi001
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// No plugin, no dialogue: a person near, who sees the player and is not busy, says a word about what shows (a fresh wound, a burn,
-// poisoned veins, a bandage, a scarred face, a body of scars), and sometimes another answers. Text only for now (the HUD's corner):
-// a voice needs a way to play a sound file without a plugin, not there yet.
+// No dialogue: a person near, who sees the player and is not busy, says a word about what shows, as what they are (a guard, an innkeeper, a
+// follower, a spouse, a rival, a stranger who mocks or worries), and sometimes another answers. Which: RemarkPick.h; the words:
+// plugin\voices\lines.tsv. In text (the HUD's corner), or voiced by the optional Voices add-on.
 #pragma once
 
 #include "Skin.h"
@@ -14,4 +14,6 @@
 namespace PCS::Remarks
 {
 	void Tick(const std::vector<Skin::Mark>& a_player);  // main thread, about once a second
+	void Now();                                       // the menu's: the nearest person speaks, without waiting. Main thread
+	void Forget();                                    // a new game, a load
 }

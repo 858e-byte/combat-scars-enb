@@ -3,6 +3,8 @@
 // Licensed under the GNU General Public License, version 3 or (at your option) any later version.
 // This program comes WITHOUT ANY WARRANTY. See LICENSE.txt or <https://www.gnu.org/licenses/>.
 //
+// ENB edition 0.2.6: from the main mod's 0.9.38 and 0.9.39, people say much more about the wounds, by what struck, where, who they are and what
+// they are to the player (RemarkPick.h)
 // ENB edition 0.2.5: from the main mod's 0.9.39, a player who is a vampire is marked (their races are not playable ones: every blow was
 // refused), vampires and werewolves heal faster and keep fewer scars (Kin.h)
 // ENB edition 0.2.4: all that the main mod gained from 0.9.23 to 0.9.37 (below), but what is only for Community Shaders' shaders; the game's
@@ -139,7 +141,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	KeepLogs();
 	SKSE::Init(a_skse);
 	PCS::Settings::Get().Load();
-	logger::info("Combat Scars ENB edition 0.2.5 loaded (from Procedural Combat Scars 0.9.37, and 0.9.39 for vampires)");
+	{
+		const auto v = SKSE::PluginDeclaration::GetSingleton()->GetVersion();  // xmake.lua's: never told apart from the DLL's own
+		logger::info("Combat Scars ENB edition {}.{}.{} loaded (from Procedural Combat Scars 0.9.39)", v.major(), v.minor(), v.patch());
+	}
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	if (auto ser = SKSE::GetSerializationInterface()) {
 		ser->SetUniqueID('PCSx');

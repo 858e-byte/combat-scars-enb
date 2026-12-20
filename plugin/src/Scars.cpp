@@ -1093,7 +1093,7 @@ namespace PCS::Scars
 		k.seed = static_cast<float>(k.id % 97) * 1.37f;
 		if (best.tri < 0 || !Skin::Tie(on, best, s.way, k)) {
 			logger::info("scar: '{}' not made: {}", s.en, why);
-			Tell("No bare skin there: take the armour off", "Pas de peau visible ici : enlÃ¨ve l'armure");
+			Tell("No bare skin there: take the armour off", "Pas de peau visible ici : enlève l'armure");
 			return;
 		}
 		k.level = Rules::kLasting;
@@ -2077,7 +2077,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Cast(s);
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
+			Tell("No bare skin to strike", "Pas de peau nue à frapper");
 	}
 
 	void TestGore(int a_what, bool a_head)
@@ -2100,7 +2100,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell(a_what == 3 ? "No bare ear left to split" : "No bare skin to strike", a_what == 3 ? "Plus d'oreille nue Ã  fendre" : "Pas de peau nue Ã  frapper");
+			Tell(a_what == 3 ? "No bare ear left to split" : "No bare skin to strike", a_what == 3 ? "Plus d'oreille nue à fendre" : "Pas de peau nue à frapper");
 	}
 
 	void TestMore(std::uint32_t a_kind)
@@ -2122,7 +2122,7 @@ namespace PCS::Scars
 			if (const auto it = std::ranges::find(g_me->marks, n, &Skin::Mark::id); it != g_me->marks.end())
 				it->family = Magic::kVenom;
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
+			Tell("No bare skin to strike", "Pas de peau nue à frapper");
 	}
 
 	void TestFace(int a_wound)
@@ -2146,7 +2146,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell("Not possible: already there on both sides, or the head is not shown", "Impossible : dÃ©jÃ  lÃ  des deux cÃ´tÃ©s, ou tÃªte non visible");
+			Tell("Not possible: already there on both sides, or the head is not shown", "Impossible : déjà là des deux côtés, ou tête non visible");
 	}
 
 	void TestBlow(int a_weapon, int a_part, float a_angle)
@@ -2167,7 +2167,7 @@ namespace PCS::Scars
 		const auto n = g_next;
 		Take(s);
 		if (g_next == n)
-			Tell("No bare skin to strike", "Pas de peau nue Ã  frapper");
+			Tell("No bare skin to strike", "Pas de peau nue à frapper");
 	}
 
 	void TestSmall() { Make(g_small++ % Places::kSmall); }
@@ -2334,7 +2334,7 @@ namespace PCS::Scars
 			return Tell("No scar yet", "Aucune cicatrice");
 		const float           now = g_me->marks.back().age >= 2.5f ? 0.0f : std::floor(g_me->marks.back().age + 1.5f);
 		constexpr const char* en[]{ "Scars: fresh", "Scars: scab", "Scars: pink", "Scars: healed" };
-		constexpr const char* fr[]{ "Cicatrices : fraÃ®ches", "Cicatrices : croÃ»te", "Cicatrices : roses", "Cicatrices : guÃ©ries" };
+		constexpr const char* fr[]{ "Cicatrices : fraîches", "Cicatrices : croûte", "Cicatrices : roses", "Cicatrices : guéries" };
 		const int             i = std::clamp(static_cast<int>(now), 0, 3);
 		SetAge(0, now);
 		Tell(en[i], fr[i]);
@@ -2364,7 +2364,7 @@ namespace PCS::Scars
 		else
 			Rebuild();
 		if (!a_id)
-			Tell("Scars removed", "Cicatrices effacÃ©es");
+			Tell("Scars removed", "Cicatrices effacées");
 	}
 
 	void Clear()

@@ -29,13 +29,15 @@ O vs(V i)
 	return o;
 }
 
-R ps(O i)
+R Painted(O i)
 {
 	const float3 px = ddx_fine(i.p), py = ddy_fine(i.p);
 	const float  h = PCS_Field(i.p, 0.5 * (length(px) + length(py)), normalize(i.n)) * PCSScars[0].w;
 	const float2 slope = float2(ddx_fine(h), ddy_fine(h)) * gSize.z;
 	R            o;
-	o.tint = float4(saturate(PCS_Mul * max(PCS_Blue, float3(0.50, 0.32, 0.36)) * 0.5), saturate(PCS_Core));
+	// a: how much of a wound is here (a tattoo has no ink in it). On a beast's coat it is also what the game's alpha test opens (Scars.hlsli):
+	// 0.9.39, there only the middle of a fresh cut
+	o.tint = float4(saturate(PCS_Mul * max(PCS_Blue, float3(0.50, 0.32, 0.36)) * 0.5), saturate(PCSScars[0].y > 0.5 ? PCS_Open : PCS_Core));
 	o.over = saturate(PCS_Over);
 	o.form = float4(sign(slope) * sqrt(saturate(abs(slope) / 256.0)) * 0.5 + 0.5, (clamp(PCS_Gloss, -0.6, 0.30) + 0.6) / 0.9, saturate(PCS_Grey));
 	o.height = h;
@@ -46,10 +48,26 @@ R ps(O i)
 	return o;
 }
 
+R ps(O i) { return Painted(i); }
+
+// 0.9.45: the four draws a little aside, which only fill the skin's edges. They wrote a depth nobody read, and for that the card worked out
+// every texel again before the stencil threw it away: without it, what is painted is left at once. The same picture, up to five times faster
+struct A { float4 tint : SV_Target0; float4 over : SV_Target1; float4 form : SV_Target2; float height : SV_Target3; };
+[earlydepthstencil] A aside(O i)
+{
+	const R r = Painted(i);
+	A       o;
+	o.tint = r.tint;
+	o.over = r.over;
+	o.form = r.form;
+	o.height = r.height;
+	return o;
+}
+
 // the second pass: only the slope (the form's x and y), from the heights around each texel
 Texture2D<float> gHeight : register(t0);
 
-float4 slope(O i) : SV_Target0
+[earlydepthstencil] float4 slope(O i) : SV_Target0
 {
 	const int2   p = int2(i.sv.xy);
 	const float2 d = float2(gHeight.Load(int3(p + int2(1, 0), 0)) - gHeight.Load(int3(p - int2(1, 0), 0)), gHeight.Load(int3(p + int2(0, 1), 0)) - gHeight.Load(int3(p - int2(0, 1), 0)));

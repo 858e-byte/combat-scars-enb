@@ -270,17 +270,23 @@ namespace PCS::Care
 			return std::format("{}{}: {}, {}", !sided ? "" : w.side == 1 ? "Left " : "Right ", en[p], levelsEn[level], open ? "open" : "scab");
 		}
 
+		constexpr std::uint32_t kMore = 0xFFFFFFFF;
+		void                    AskUnwrap(std::size_t a_from);
+
 		class UnwrapBox : public RE::IMessageBoxCallback
 		{
 		public:
-			explicit UnwrapBox(std::vector<std::uint32_t> a_ids) :
-				ids(std::move(a_ids)) {}
+			UnwrapBox(std::vector<std::uint32_t> a_ids, std::size_t a_next) :
+				ids(std::move(a_ids)), next(a_next) {}
 			void Run(std::uint8_t a_button) override
 			{
-				if (a_button < ids.size())
+				if (a_button < ids.size() && ids[a_button] == kMore)
+					SKSE::GetTaskInterface()->AddTask([from = next]() { AskUnwrap(from); });
+				else if (a_button < ids.size())
 					SKSE::GetTaskInterface()->AddTask([id = ids[a_button]]() { Unwrap(id); });
 			}
-			std::vector<std::uint32_t> ids;  // 0: all; the last button, to leave them, has none
+			std::vector<std::uint32_t> ids;  // 0: all; kMore: the next page; the last button, to leave them, has none
+			std::size_t                next;
 		};
 
 		bool Busy()
@@ -356,7 +362,7 @@ namespace PCS::Care
 			}
 		};
 
-		// 0.9.35: why a balm does nothing now, and what to do instead (his test of the 0.9.34: "what is this message?")
+		// 0.9.35: why a balm does nothing now, and what to do instead
 		std::string NoBalm(bool a_back)
 		{
 			bool open = false, today = false, kept = false;
@@ -596,6 +602,33 @@ namespace PCS::Care
 		}
 	}
 
+	// 0.9.41: the player treats a follower's wound with what the player carries
+	void TreatFollower(RE::FormID a_who, std::uint32_t a_mark, bool a_balm)
+	{
+		auto*       player = RE::PlayerCharacter::GetSingleton();
+		auto*       who = RE::TESForm::LookupByID<RE::Actor>(a_who);
+		const auto* with = First(a_balm);
+		if (Busy() || !who || !player)
+			return;
+		if (!with) {
+			Tell(a_balm ? T("No balm on you", "Pas de baume sur toi") : T("No bandage on you", "Pas de bandage sur toi"));
+			return;
+		}
+		if (who->GetPosition().GetDistance(player->GetPosition()) > 400.0f) {
+			Tell(std::format("{} {}", who->GetDisplayFullName(), T("is too far: come closer", "est trop loin : approche-toi")));
+			return;
+		}
+		if (!Scars::TreatOther(a_who, a_mark, a_balm, with->power)) {
+			Tell(T("Nothing to do on that one now", "Rien à faire sur celle-là pour l'instant"));
+			return;
+		}
+		player->RemoveItem(with->form, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+		RE::PlaySound(a_balm ? "ITMPotionUse" : "ITMClothingUpSD");
+		Tell(std::format("{} {} ({})", a_balm ? T("You spread a balm on", "Tu mets du baume sur") : T("You bandage", "Tu bandes"), who->GetDisplayFullName(), with->form->GetName()));
+		logger::info("care: the player treats {:08X}'s scar {} with {}", a_who, a_mark, with->form->GetName());
+		Count();
+	}
+
 	void Connect()
 	{
 		Read();
@@ -637,30 +670,41 @@ namespace PCS::Care
 		Tell(done == 2 ? T("Bandage off: the wound is still open", "Bandage retiré : la plaie est encore ouverte") : T("Bandage off: it has closed to a scab", "Bandage retiré : la plaie a formé une croûte"));
 	}
 
-	void ChooseUnwrap()
+	namespace
 	{
-		if (Busy())
-			return;
-		const auto list = Wrapped();
-		if (list.empty())
-			return Tell(T("No bandage to take off", "Aucun bandage à retirer"));
-		std::vector<std::uint32_t> ids;
-		RE::BSTArray<RE::BSString> buttons;
-		for (auto& w : list) {
-			if (ids.size() == 6)  // the box has room for no more: the worst ones
-				break;
-			ids.push_back(w.id);
-			buttons.push_back(RE::BSString(Named(w).c_str()));
+		// 0.9.43: the wounds are listed in the text, the buttons are their numbers (seen in game: eight long buttons in one line went past
+		// both sides of the screen). Five to a page, the worst first
+		void AskUnwrap(std::size_t a_from)
+		{
+			if (Busy())
+				return;
+			const auto list = Wrapped();
+			if (list.empty())
+				return Tell(T("No bandage to take off", "Aucun bandage à retirer"));
+			constexpr std::size_t kPage = 5;
+			if (a_from >= list.size())
+				a_from = 0;
+			const std::size_t          to = (std::min)(a_from + kPage, list.size());
+			std::vector<std::uint32_t> ids;
+			RE::BSTArray<RE::BSString> buttons;
+			const auto                 add = [&](std::uint32_t a_id, const std::string& a_text) { ids.push_back(a_id); buttons.push_back(RE::BSString(a_text.c_str())); };
+			std::string                text = T("Which bandage do you take off?\nA wound still open will hurt again.\n", "Quel bandage retirer ?\nUne plaie encore ouverte refera mal.\n");
+			for (std::size_t i = a_from; i < to; ++i) {
+				text += std::format("\n{}. {}{}", i + 1, Named(list[i]), list[i].soiled >= Rules::kFoul ? T(" (foul: change it)", " (sale : à changer)") : "");
+				add(list[i].id, std::to_string(i + 1));
+			}
+			if (list.size() > kPage)
+				add(kMore, T("More", "Suite"));
+			if (list.size() > 1)
+				add(0, T("All", "Tous"));
+			buttons.push_back(RE::BSString(T("None", "Aucun")));
+			RE::BSString                                 body(text.c_str());
+			RE::BSTSmartPointer<RE::IMessageBoxCallback> then(new UnwrapBox(std::move(ids), to));
+			RE::MessageBoxMenu::Create(body, then, 0, 0, 10, buttons);
 		}
-		if (list.size() > 1) {
-			ids.push_back(0);
-			buttons.push_back(RE::BSString(T("All of them", "Tous")));
-		}
-		buttons.push_back(RE::BSString(T("Leave them on", "Les laisser")));
-		RE::BSString                                     body(T("Which bandage do you take off? A wound still open will hurt again. The used cloth is lost.", "Quel bandage retirer ? Une plaie encore ouverte refera mal. Le tissu usé est perdu."));
-		RE::BSTSmartPointer<RE::IMessageBoxCallback> then(new UnwrapBox(std::move(ids)));
-		RE::MessageBoxMenu::Create(body, then, 0, 0, 10, buttons);
 	}
+
+	void ChooseUnwrap() { AskUnwrap(0); }
 
 	void GiveForTest()
 	{

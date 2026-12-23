@@ -2,9 +2,9 @@
 // Copyright (C) 2026 nozarashi001
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The shapes are Codex's (formes.txt, the user's study), turned into capsules by tools\formes\import_formes.py (FormsData.h); how
-// each matter looks at each stage follows his atelier.py, painted here at the skin's own resolution, through its grain, with the
-// four ages blended and every wound a little different (the noise of its place). Kinds 100 to 219 = his models 0 to 119.
+// The shapes are Codex's (formes.txt, a study), turned into capsules by tools\formes\import_formes.py (FormsData.h); how
+// each matter looks at each stage follows their model, painted here at the skin's own resolution, through its grain, with the
+// four ages blended and every wound a little different (the noise of its place). Kinds 100 to 219 = its models 0 to 119.
 //   PCSForms (t126): [m] = first capsule, count, matter, threads (they follow the shape's); [120 + 2c], [121 + 2c] = x0 y0 r0, x1 y1 r1
 // A mark: [1].xyz the middle, [2].xyz the square's x and .w its half size, [3].xyz the skin's facing and .w the half size along y.
 
@@ -31,7 +31,7 @@ float PCS_Capsules(float2 p, uint a_first, uint a_count)
 
 float3 PCS_C(float r, float g, float b) { return float3(r, g, b) / 255.0; }
 
-// 0.9.19: blood run down from the shape's lower edge (16/12: they were wide bars cut square under the wound). Searched upward, on
+// 0.9.19: blood run down from the shape's lower edge (they were wide bars cut square under the wound). Searched upward, on
 // the skin: a run is where the wound lies a little above, in thin lanes that narrow as they go and end in a bead
 float PCS_FormRuns(float3 mp, float3 d3, float3 a_n, float3 a_a, float3 a_b, float a_hx, float a_hy, uint a_first, uint a_count, float a_seed)
 {
@@ -42,7 +42,7 @@ float PCS_FormRuns(float3 mp, float3 d3, float3 a_n, float3 a_a, float3 a_b, flo
 	up /= l;
 	const float3 side = normalize(cross(a_n, up));
 	const float  hpos = dot(d3, side);
-	// one run a lane, some lanes dry: its own place across, length and width (16/12, 0.9.19: square bars)
+	// one run a lane, some lanes dry: its own place across, length and width (square bars)
 	const float  cellW = 0.55;
 	const float  cell = floor(hpos / cellW);
 	const float  r1 = PCS_Hash(float3(cell, a_seed, 1.0)), r2 = PCS_Hash(float3(cell, a_seed, 2.0)), r3 = PCS_Hash(float3(cell, a_seed, 3.0));
@@ -53,7 +53,7 @@ float PCS_FormRuns(float3 mp, float3 d3, float3 a_n, float3 a_a, float3 a_b, flo
 	const float2 g0 = 50.0 + 50.0 * float2(dot(d3, a_a) / a_hx, dot(d3, a_b) / a_hy);
 	if (PCS_Capsules(g0, a_first, a_count) < 1.0)
 		return 0.0;  // in the wound itself
-	// 0.9.19: searched by the distance to the shape (capsules are at least 0.45 of his units wide), so a thin tip is never jumped over
+	// 0.9.19: searched by the distance to the shape (capsules are at least 0.45 of its units wide), so a thin tip is never jumped over
 	const float gl = max(length(du), 1e-3);
 	float top = -1.0, t = 0.0;
 	[loop] for (int k = 0; k < 40 && t <= reach; ++k)
@@ -79,7 +79,7 @@ float PCS_FormRuns(float3 mp, float3 d3, float3 a_n, float3 a_a, float3 a_b, flo
 	const float bead = smoothstep(w0 * 1.25 + 0.02, w0 * 1.25 - 0.03, length(float2(x, (p - 0.95) * reach)));
 	return saturate(max(run * (1.0 - 0.35 * p), bead * 0.95));
 }
-// a colour of his, laid on the skin as a change of its own colour (healed stages, bruises): the skin's grain and race stay
+// a colour of the model, laid on the skin as a change of its own colour (healed stages, bruises): the skin's grain and race stay
 float3 PCS_AsTint(float3 a_c) { return clamp(a_c / float3(0.72, 0.50, 0.39), 0.0, 1.6); }
 
 float PCS_Forms(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
@@ -89,13 +89,13 @@ float PCS_Forms(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	const float  hx = max(A.w, 0.3), hy = max(N.w, 0.3);
 	const float  o = dot(d3, N.xyz), lay = smoothstep(-3.0, -2.0, o) * (1.0 - smoothstep(3.0, 5.0, o)) * S.z;
 	const float3 B = cross(N.xyz, A.xyz);
-	float2       g = 50.0 + 50.0 * float2(dot(d3, A.xyz) / hx, dot(d3, B) / hy);       // his square, 0..100
+	float2       g = 50.0 + 50.0 * float2(dot(d3, A.xyz) / hx, dot(d3, B) / hy);       // the model's square, 0..100
 	if (model >= 120u || lay < 0.003)
 		return 0.0;
 	const float4 e = PCSForms[model];
 	const uint   first = (uint)e.x, count = (uint)e.y, matter = (uint)(e.z + 0.5), threads = (uint)e.w;
 	const bool   gore = model >= 60u;
-	// 0.9.19: the blood that ran from a fresh one, first: it goes below the shape and out of his square
+	// 0.9.19: the blood that ran from a fresh one, first: it goes below the shape and out of the model's square
 	const bool   bleeds = !(matter == 0 || matter == 18 || matter == 19 || matter == 2 || matter == 17 || matter == 9 || matter == 10 || matter == 11 || (matter >= 12 && matter <= 16));
 	float        runs = 0.0;
 	[branch] if (bleeds && S.x < 0.98 && all(g > -60.0) && all(g < 160.0))
@@ -108,7 +108,7 @@ float PCS_Forms(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	}
 	if (any(g < -3.0) || any(g > 103.0))
 		return 0.0;
-	// his noises: standard ones, about -1..1
+	// the model's noises: standard ones, about -1..1
 	const float cloud = 2.0 * PCS_Cloud(mp * 0.35 + S.y) - 1.0, mid = 2.0 * PCS_Cloud(mp * 1.3 + S.y + 9.0) - 1.0, fine = 2.0 * PCS_Noise(mp * 4.0 + S.y) - 1.0;
 	const bool  smooth = matter == 0 || matter == 10 || matter == 20;                     // bleu, or, fil
 	const float rough = smooth ? 0.47 : (gore || matter == 2 || matter == 9) ? 1.1 : 0.65;
@@ -185,7 +185,7 @@ float PCS_Forms(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 				PCS_Paint(PCS_C(214, 229, 229) * (1.0 + grain * 0.65), core * 0.9 * k);
 				hs = core * (0.19 + grain * 0.4);
 			} else {
-				// 0.9.19 (16/12: "not natural"): no more a salmon outline all around nor flat fill. The cut edge of the skin a thin, broken,
+				// 0.9.19 (it did not look natural): no more a salmon outline all around nor flat fill. The cut edge of the skin a thin, broken,
 				// paler line; inside, raw red near the edge going to a deep wet red, clots in it; muscle in fibres along the wound, not stripes
 				const float edge = exp(-pow((q - 0.97) / 0.10, 2.0)) * fade * (0.45 + 0.55 * smoothstep(-0.6, 0.5, fine + 0.6 * mid));
 				PCS_Paint(PCS_C(205, 118, 100) * (1.0 + grain * 0.5), edge * 0.55 * k);

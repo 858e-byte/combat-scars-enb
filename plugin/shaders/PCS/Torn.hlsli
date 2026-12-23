@@ -75,7 +75,7 @@ float PCS_Torn(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	[branch] if (a0 > 0.02)
 	{
 		const float wet = PCS_Blood(mp, d, N.xyz, A.xyz, L, S.y) * S.z, smear = exp(-pow(max(e, 0.0) / 0.5, 2.0)) * smoothstep(0.44, 0.64, mid) * lay;
-		PCS_Paint(lerp(float3(0.27, 0.030, 0.026), float3(0.15, 0.022, 0.018), fine), max(0.9 * wet, 0.75 * smear) * a0);
+		PCS_Paint(lerp(float3(0.27, 0.030, 0.026), float3(0.15, 0.022, 0.018), fine), max(0.9 * wet, 0.75 * smear * PCS_Dry) * a0);
 	}
 	const float shade = exp(-pow(e / 0.42, 2.0)) * smoothstep(-0.3, 0.6, d.z / max(L, 0.5)) * in_;      // the skin above throws its shade in
 	PCS_Paint(lerp(float3(0.17, 0.024, 0.022), float3(0.40, 0.085, 0.068), saturate(1.6 * fibre - 0.3)), in_ * a0);
@@ -100,7 +100,7 @@ float PCS_Torn(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	// ---- crust: dark at the rim, red grain in the middle
 	PCS_Paint(lerp(float3(0.23, 0.050, 0.040), float3(0.14, 0.058, 0.042), smoothstep(0.30, 0.62, mid + 0.35 * (1.0 - depth))), in_ * a1);
 	PCS_Paint(float3(0.14, 0.055, 0.042), (0.80 * edge + 0.55 * strip) * a1);
-	{  // 0.9.19: a crust is granular, flecked darker, its rim thinner and lighter (16/12: one flat brown)
+	{  // 0.9.19: a crust is granular, flecked darker, its rim thinner and lighter (one flat brown)
 		const float gran = PCS_Noise(mp * 7.5 + S.y + 21.0), rimC = smoothstep(0.35, 0.0, depth) * in_;
 		PCS_Paint(float3(0.05, 0.018, 0.014), 0.50 * smoothstep(0.64, 0.82, gran) * in_ * a1);
 		PCS_Paint(float3(0.36, 0.17, 0.12), 0.45 * rimC * (0.5 + 0.5 * gran) * a1);

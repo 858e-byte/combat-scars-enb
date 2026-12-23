@@ -32,7 +32,7 @@ namespace PCS::Malus
 		auto*       values = player->AsActorValueOwner();
 		bool        walk = false;
 		for (int s = 0; s < kStats; ++s) {
-			// 0.9.10: a share of the value as it is without ours, not of the base (the log of 14/12: stamina regeneration 40 of a base of 100
+			// 0.9.10: a share of the value as it is without ours, not of the base (a log: stamina regeneration 40 of a base of 100
 			// lost 25 points, 62% instead of 25%)
 			const float full = values->GetBaseActorValue(kAV[s]);
 			const float without = values->GetActorValue(kAV[s]) - g_on[s];

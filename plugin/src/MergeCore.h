@@ -9,6 +9,8 @@
 
 #include "BakeCore.h"
 
+#include <atomic>
+
 namespace PCS::Merge
 {
 	using Bake::ComPtr;
@@ -26,6 +28,10 @@ namespace PCS::Merge
 	{
 		Copy colour, normal, specular;  // 0.2.0: specular, a model-space body's (t2); a tattoo has its colour only
 		const void* source[3]{};        // what they were made from (Render.cpp checks that the game bound these where ours go)
+		// 0.3.0: drawn some frames after they are made: until then the ones they replace are shown, or the skin's own
+		std::atomic<bool>             ready{ true };
+		std::shared_ptr<const Merged> before;
+		int                           skipped = 0;  // 0.3.2: mergings left out in a row, a later one being asked already
 		std::size_t Bytes() const { return colour.Bytes() + normal.Bytes() + specular.Bytes(); }
 	};
 

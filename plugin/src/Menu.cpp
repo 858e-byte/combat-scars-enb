@@ -8,6 +8,7 @@
 #include "Care.h"
 #include "Dirt.h"
 #include "FormsRules.h"
+#include "Healer.h"
 #include "MalusApply.h"
 #include "Render.h"
 #include "Remarks.h"
@@ -20,12 +21,13 @@
 #pragma warning(push, 0)
 #include "SKSEMenuFramework/SKSEMenuFramework.h"
 #pragma warning(pop)
+#include "Fit.h"
 
 namespace PCS::Menu
 {
 	namespace
 	{
-		namespace UI = ImGuiMCP;
+		namespace UI = Fit;  // ImGui, its items made to fit the window
 
 		const char* T(const char* a_en, const char* a_fr) { return Scars::French() ? a_fr : a_en; }
 
@@ -45,16 +47,17 @@ namespace PCS::Menu
 			}
 		}
 
+		std::string Story(const Scars::View& v);  // 0.9.41, below
+
 		void __stdcall RenderScars()
 		{
-			UI::TextColored(UI::ImVec4{ 0.95f, 0.75f, 0.35f, 1.0f }, "%s", T("ENB edition, first test: the scars show on your own skin only", "Édition ENB, premier essai : les cicatrices se voient sur ta peau seulement"));
+			Settings::KeepChanges();
 
 			UI::SeparatorText(T("Make a test scar (bare skin)", "Poser une cicatrice d'essai (peau nue)"));
+			const UI::Grid places(Scars::kPlaces, 2, 290.0f, [](int i) { return Scars::PlaceName(i); });
 			for (int i = 0; i < Scars::kPlaces; ++i) {
-				if (i % 2)
-					UI::SameLine();
 				UI::PushID(i);
-				if (UI::Button(Scars::PlaceName(i), UI::ImVec2{ 290.0f, 0.0f }))
+				if (places.Button(i, Scars::PlaceName(i)))
 					Do([i]() { Scars::Make(i); });
 				UI::PopID();
 			}
@@ -72,11 +75,10 @@ namespace PCS::Menu
 			UI::Checkbox(T("choose its angle", "choisir son angle"), &aimed);
 			if (aimed)
 				UI::SliderFloat(T("Angle (0 level, 90 upright)", "Angle (0 couché, 90 debout)"), &angle, -90.0f, 90.0f, "%.0f");
+			const UI::Grid blows(Rules::kWeapons, 4, 140.0f, [](int i) { return T(Rules::kNames[i].en, Rules::kNames[i].fr); });
 			for (int i = 0; i < Rules::kWeapons; ++i) {
-				if (i % 4)
-					UI::SameLine();
 				UI::PushID(100 + i);
-				if (UI::Button(T(Rules::kNames[i].en, Rules::kNames[i].fr), UI::ImVec2{ 140.0f, 0.0f }))
+				if (blows.Button(i, T(Rules::kNames[i].en, Rules::kNames[i].fr)))
 					Do([i, part = where, a = aimed ? angle : 1000.0f]() { Scars::TestBlow(i, part, a); });
 				UI::PopID();
 			}
@@ -85,11 +87,10 @@ namespace PCS::Menu
 			static bool large = false, onHead = false;
 			UI::Checkbox(T("on the head (spells and gore)", "sur la tête (sorts et gore)"), &onHead);
 			UI::Checkbox(T("large (a whole side, a cloud)", "grande zone (tout un côté, un nuage)"), &large);
+			const UI::Grid spells(Magic::kFamilies, 4, 140.0f, [](int i) { return T(Magic::kInfo[i].en, Magic::kInfo[i].fr); });
 			for (int i = 0; i < Magic::kFamilies; ++i) {
-				if (i % 4)
-					UI::SameLine();
 				UI::PushID(200 + i);
-				if (UI::Button(T(Magic::kInfo[i].en, Magic::kInfo[i].fr), UI::ImVec2{ 140.0f, 0.0f }))
+				if (spells.Button(i, T(Magic::kInfo[i].en, Magic::kInfo[i].fr)))
 					Do([i, big = large, head = onHead]() { Scars::TestSpell(i, big, head); });
 				UI::PopID();
 			}
@@ -97,21 +98,19 @@ namespace PCS::Menu
 			UI::SeparatorText(T("Gore", "Gore"));
 			const char* gore[]{ T("torn skin", "peau arrachée"), T("to the bone", "jusqu'à l'os"), T("split face", "visage fendu"), T("split ear", "oreille fendue"), T("flesh torn out", "chair arrachée"),
 				T("flap of skin", "lambeau de peau"), T("muscle bare", "muscle à nu"), T("skin torn off (belly)", "écorché (ventre)"), T("face torn", "visage arraché") };
+			const UI::Grid gores(9, 4, 140.0f, [&](int i) { return gore[i]; });
 			for (int i = 0; i < 9; ++i) {
-				if (i % 4)
-					UI::SameLine();
 				UI::PushID(300 + i);
-				if (UI::Button(gore[i], UI::ImVec2{ 140.0f, 0.0f }))
+				if (gores.Button(i, gore[i]))
 					Do([i, head = onHead]() { Scars::TestGore(i, head); });
 				UI::PopID();
 			}
 
 			UI::SeparatorText(T("More wounds (0.9.8)", "Nouvelles plaies (0.9.8)"));
+			const UI::Grid mores(static_cast<int>(Rules::kOldScars - Rules::kMoreFirst), 4, 175.0f, [](int i) { return T(Rules::kMoreNames[i].en, Rules::kMoreNames[i].fr); });
 			for (std::uint32_t k = Rules::kMoreFirst; k < Rules::kOldScars; ++k) {  // old scars are not a blow
-				if ((k - Rules::kMoreFirst) % 4)
-					UI::SameLine();
 				UI::PushID(static_cast<int>(600 + k));
-				if (UI::Button(T(Rules::kMoreNames[k - Rules::kMoreFirst].en, Rules::kMoreNames[k - Rules::kMoreFirst].fr), UI::ImVec2{ 175.0f, 0.0f }))
+				if (mores.Button(static_cast<int>(k - Rules::kMoreFirst), T(Rules::kMoreNames[k - Rules::kMoreFirst].en, Rules::kMoreNames[k - Rules::kMoreFirst].fr)))
 					Do([k]() { Scars::TestMore(k); });
 				UI::PopID();
 			}
@@ -125,11 +124,10 @@ namespace PCS::Menu
 				Do([f = form]() { Scars::TestMore(Forms::kFirst + static_cast<std::uint32_t>(f)); });
 
 			UI::SeparatorText(T("Face", "Visage"));
+			const UI::Grid faces(Rules::kFaceWounds, 4, 175.0f, [](int i) { return T(Rules::kFace[i].name.en, Rules::kFace[i].name.fr); });
 			for (int i = 0; i < Rules::kFaceWounds; ++i) {
-				if (i % 4)
-					UI::SameLine();
 				UI::PushID(400 + i);
-				if (UI::Button(T(Rules::kFace[i].name.en, Rules::kFace[i].name.fr), UI::ImVec2{ 175.0f, 0.0f }))
+				if (faces.Button(i, T(Rules::kFace[i].name.en, Rules::kFace[i].name.fr)))
 					Do([i]() { Scars::TestFace(i); });
 				UI::PopID();
 			}
@@ -163,6 +161,9 @@ namespace PCS::Menu
 				UI::SameLine();
 				UI::TextDisabled("(%s%s, %s%s)", v.head ? T("head, ", "tête, ") : "", levels[(std::min)(v.level, 2u)], v.stays ? T("stays", "reste") : T("will fade", "s'effacera"),
 					v.skins ? "" : T(", covered now", ", couverte en ce moment"));
+				// 0.9.41: its story, when it is known (made by 0.9.41 or later)
+				if (const auto story = Story(v); !story.empty())
+					UI::TextDisabled("%s", story.c_str());
 				float age = v.age;
 				if (UI::SliderFloat("##age", &age, 0.0f, 3.0f, AgeName(age)))
 					Do([id = v.id, age]() { Scars::SetAge(id, age); });
@@ -182,6 +183,79 @@ namespace PCS::Menu
 			}
 		}
 
+		// 0.9.41: a mark's story in a line: "Bandit Chief, Steel Sword, Fort Neugrad, 12 Last Seed"
+		std::string Story(const Scars::View& v)
+		{
+			std::string out;
+			for (auto* part : { &v.by, &v.with, &v.where, &v.when })
+				if (!part->empty())
+					out += (out.empty() ? "" : ", ") + *part;
+			if (v.bane)
+				out += (out.empty() ? "" : " - ") + std::string(T("its bane: heals as a human's", "sa faiblesse : guérit comme chez un humain"));
+			return out;
+		}
+		// 0.9.41: what came of a blow, told plainly (Scars.cpp says it for the log)
+		std::string Plain(const Scars::Blow& b)
+		{
+			const auto& w = b.why;
+			const auto  has = [&](const char* a) { return w.find(a) != std::string::npos; };
+			const auto  quoted = [&]() {
+				const auto a = w.find('\''), z = a == std::string::npos ? a : w.find('\'', a + 1);
+				return z == std::string::npos ? std::string() : w.substr(a + 1, z - a - 1);
+			};
+			const char* levels[]{ T("light", "légère"), T("serious", "sérieuse"), T("deep", "profonde") };
+			if (w.empty())
+				return T("nothing said (not a body that takes scars?)", "rien de dit (pas un corps qui prend des cicatrices ?)");
+			if (b.made && has("opened again"))
+				return T("a scab opened again", "une croûte s'est rouverte");
+			if (b.made && has("gets worse"))
+				return w.starts_with("bruise") ? T("a bruise got worse", "un bleu s'est aggravé") : T("a wound got worse", "une plaie s'est aggravée");
+			if (b.made)
+				return std::format("{} {}{}{}", T("a mark:", "une marque :"), levels[(std::min)(b.level, 2u)], b.part > 0 ? ", " : "", b.part > 0 ? T(Rules::kPartNames[b.part].en, Rules::kPartNames[b.part].fr) : "");
+			if (has("by luck"))
+				return T("no mark, by luck (a weak blow leaves one less often)", "pas de marque, par chance (un coup faible en laisse moins souvent)");
+			if (has("only bosses"))  // 0.9.47
+				return T("only bosses and much stronger enemies wound you (page Who and where)", "seuls les boss et les ennemis bien plus forts te blessent (page Qui et où)");
+			if (has("off in the settings") || has("are off"))
+				return T("that kind of wound is off in the settings", "ce type de plaie est coupé dans les réglages");
+			if (has("too soon"))
+				return T("too soon after the last mark", "trop tôt après la dernière marque");
+			if (has("too small"))
+				return T("the skin there is too small", "la peau est trop petite à cet endroit");
+			if (has("no room"))
+				return T("no room left: the marks already there matter more", "plus de place : les marques déjà là comptent plus");
+			if (has("stopped by"))
+				return std::format("{} '{}'", T("stopped by what you wear:", "arrêté par ce que tu portes :"), quoted());
+			if (has("helmet"))
+				return T("a helmet covers the only skin shown", "un casque couvre la seule peau visible");
+			if (has("armour covers") || has("armour took"))
+				return T("the armour covers that side", "l'armure couvre ce côté");
+			if (has("no bare skin") || has("no bare head") || has("no skin on that side") || has("not on the skin"))
+				return T("no bare skin where it struck", "pas de peau nue là où le coup a porté");
+			if (has("ear"))
+				return T("that ear is split already", "cette oreille est déjà fendue");
+			if (has("face"))
+				return T("that wound of the face is there already", "cette plaie du visage est déjà là");
+			return w;
+		}
+		void __stdcall RenderBlows()
+		{
+			Settings::KeepChanges();
+			const auto list = Scars::Blows();
+			UI::TextDisabled("%s", T("The last blows and spells on you, the newest first, and what came of each", "Les derniers coups et sorts reçus, le plus récent en haut, et ce qu'ils ont laissé"));
+			if (list.empty()) {
+				UI::TextDisabled("%s", T("None since the game was loaded", "Aucun depuis le chargement de la partie"));
+				return;
+			}
+			for (auto& b : list) {
+				UI::Separator();
+				UI::Text("%s  %s%s%s", b.at.c_str(), b.by.empty() ? T("someone", "quelqu'un") : b.by.c_str(), b.with.empty() ? "" : ", ", b.with.c_str());
+				UI::SameLine();
+				UI::TextDisabled("(%s %.0f%%)", T("took", "a pris"), b.hurt * 100.0f);
+				UI::Text("  -> %s", Plain(b).c_str());
+			}
+		}
+
 		const char* Why(Rules::No a_no)
 		{
 			switch (a_no) {
@@ -197,6 +271,7 @@ namespace PCS::Menu
 
 		void __stdcall RenderCare()
 		{
+			Settings::KeepChanges();
 			const auto have = Care::Carried();
 			UI::SeparatorText(T("What you carry", "Ce que tu as sur toi"));
 			int bandages = 0, balms = 0;
@@ -210,14 +285,28 @@ namespace PCS::Menu
 			if (UI::Button(T("Treat the worst one", "Soigner la pire"), UI::ImVec2{ 290.0f, 0.0f }))
 				Do([]() { Care::Worst(); });
 			UI::SameLine();
-			if (UI::Button(T("To try: take 2 bandages, 2 balms, scissors", "Pour essayer : prendre 2 bandages, 2 baumes, des ciseaux"), UI::ImVec2{ 0.0f, 0.0f }))
+			if (UI::Button(T("To try: 2 bandages, 2 balms, scissors", "Essai : 2 bandages, 2 baumes, ciseaux"), UI::ImVec2{ 0.0f, 0.0f }))
 				Do([]() { Care::GiveForTest(); });
 			UI::TextDisabled("%s", T("A balm goes on a scab or a mark (not an open wound), once every half day of the game.", "Un baume se met sur une croûte ou une marque (pas sur une plaie ouverte), une fois par demi-journée de jeu."));
+			// 0.9.41: a healer near
+			if (const auto offer = Healer::Now(); offer.who) {
+				UI::SeparatorText(std::format("{} ({} {})", offer.name, offer.gold, T("gold on you", "or sur toi")).c_str());
+				if (!offer.wounds && !offer.scars)
+					UI::TextDisabled("%s", T("Nothing for a healer to do now", "Rien à faire pour un soigneur en ce moment"));
+				if (offer.wounds && UI::Button(std::format("{} {} : {} {}", T("Clean and bandage my wounds", "Nettoyer et bander mes plaies"), offer.wounds, offer.woundsPrice, T("gold", "or")).c_str(), UI::ImVec2{ 0.0f, 0.0f }))
+					Do([]() { Healer::Tend(false); });
+				if (offer.scars && UI::Button(std::format("{} {} : {} {}", T("Treat my scars", "Soigner mes cicatrices"), offer.scars, offer.scarsPrice, T("gold", "or")).c_str(), UI::ImVec2{ 0.0f, 0.0f }))
+					Do([]() { Healer::Tend(true); });
+			}
 
 			const auto list = Scars::List();
 			UI::SeparatorText(std::format("{} ({})", T("Your wounds", "Tes blessures"), list.size()).c_str());
 			if (list.empty())
 				UI::TextDisabled("%s", T("None", "Aucune"));
+			if (const auto now = Dirt::Now(); now == Dirt::State::kFull)  // 0.9.52
+				UI::TextDisabled("%s", T("A wound made you ill: no other infection until it is cured (how many at the same time: Settings, Infection)", "Une plaie t'a rendu malade : pas d'autre infection avant la guérison (combien en même temps : Réglages, Infection)"));
+			else if (now == Dirt::State::kImmune)
+				UI::TextDisabled("%s", T("You resist diseases fully: no wound can get infected", "Tu résistes totalement aux maladies : aucune plaie ne peut s'infecter"));
 			const char* levels[]{ T("light", "légère"), T("serious", "sérieuse"), T("deep", "profonde") };
 			for (auto& v : list) {
 				UI::PushID(static_cast<int>(v.id) + 5000);
@@ -232,9 +321,19 @@ namespace PCS::Menu
 					UI::SameLine();
 					UI::TextDisabled("(%s %.1f%%)", T("infection, a day:", "infection, par jour :"), v.infection * 100.0f);
 				}
+				if (v.bandaged && v.age < 1.95f) {  // 0.9.41: a bandage gets dirty, a step a day
+					const char* dirt[]{ T("bandage clean", "bandage propre"), T("bandage a day old", "bandage d'un jour"), T("bandage dirty", "bandage sale"), T("bandage foul: change it", "bandage souillé : à changer") };
+					UI::SameLine();
+					UI::TextDisabled("(%s)", dirt[std::clamp(static_cast<int>(v.soiled), 0, 3)]);
+				}
 				if (v.unwrap) {  // 0.9.34
 					if (UI::Button(T("Take the bandage off", "Retirer le bandage"), UI::ImVec2{ 175.0f, 0.0f }))
 						Do([id = v.id]() { Care::Unwrap(id); });
+					if (v.soiled >= Rules::kFoul && bandages) {  // 0.9.41: a clean one in its place
+						UI::SameLine();
+						if (UI::Button(T("Change the bandage", "Changer le bandage"), UI::ImVec2{ 175.0f, 0.0f }))
+							Do([id = v.id]() { Care::Treat(id, false); });
+					}
 				} else if (v.bandage != Rules::No::kFine)
 					UI::TextDisabled("%s: %s", T("Bandage", "Bandage"), Why(v.bandage));
 				else if (!bandages)
@@ -251,17 +350,51 @@ namespace PCS::Menu
 				UI::Separator();
 				UI::PopID();
 			}
+			// 0.9.41: the followers near: their wounds, treated with what you carry
+			for (const auto& t : Scars::Followers()) {
+				UI::SeparatorText(std::format("{} ({})", t.name, t.wounds.size()).c_str());
+				for (auto& v : t.wounds) {
+					if (v.age >= 2.0f && v.balm != Rules::No::kFine)
+						continue;  // a healed scar with nothing to do
+					UI::PushID(static_cast<int>(t.id ^ (v.id * 2654435761u)));
+					const auto& at = Rules::kPartNames[std::clamp(v.part, 0, Rules::kParts - 1)];
+					UI::Text("%s: %s, %s%s", T(at.en, at.fr), levels[(std::min)(v.level, 2u)], AgeName(v.age), v.bandaged ? T(", bandaged", ", bandée") : "");
+					if (v.bandage == Rules::No::kFine && bandages && UI::Button(T("Bandage", "Bander"), UI::ImVec2{ 175.0f, 0.0f }))
+						Do([who = t.id, id = v.id]() { Care::TreatFollower(who, id, false); });
+					if (v.bandage == Rules::No::kFine && bandages && v.balm == Rules::No::kFine && balms)
+						UI::SameLine();
+					if (v.balm == Rules::No::kFine && balms && UI::Button(T("Put a balm on", "Mettre un baume"), UI::ImVec2{ 175.0f, 0.0f }))
+						Do([who = t.id, id = v.id]() { Care::TreatFollower(who, id, true); });
+					UI::PopID();
+				}
+			}
 		}
 
 		// 0.9.11: who may be marked, where, how badly, how much gore
+		void SaveRow()  // 0.9.46: changes are kept by themselves (Settings::AutoSave); the button writes everything at once
+		{
+			auto& s = Settings::Get();
+			if (UI::Button(T("Save my settings", "Enregistrer mes réglages")))
+				s.Save();
+			UI::SameLine();
+			const int told = Settings::Told();
+			UI::TextDisabled("%s", told == 2 ? T("Could not write the INI: is it read-only?", "Impossible d'écrire l'INI : est-il en lecture seule ?") :
+								   told == 1 ? T("Saved", "Enregistré") :
+											   T("Changes are saved by themselves", "Les changements s'enregistrent tout seuls"));
+		}
+
 		void __stdcall RenderWho()
 		{
+			Settings::KeepChanges();
 			auto&       s = Settings::Get();
 			const char* names[]{ T("Me", "Moi"), T("My followers", "Mes suivants"), T("Other people", "Autres PNJ"), T("Animals and monsters", "Animaux et monstres") };
 			const char* parts[]{ T("Head and face", "Tête et visage"), T("Arms", "Bras"), T("Hands", "Mains"), T("Torso", "Torse"), T("Back", "Dos"), T("Legs", "Jambes"), T("Feet", "Pieds") };
 			const char* much[]{ T("No gore", "Pas de gore"), T("Moderate gore", "Gore modéré"), T("Strong gore", "Gore fort"), T("Extreme gore", "Gore extrême") };
 			const char* worst[]{ T("Light at most", "Légères au plus"), T("Serious at most", "Sérieuses au plus"), T("Up to lasting scars", "Jusqu'aux cicatrices à vie") };
 			UI::TextDisabled("%s", T("Untick what you do not want to see. The test buttons of the Scars page always work.", "Décoche ce que tu ne veux pas voir. Les boutons d'essai de la page Cicatrices marchent toujours."));
+			UI::Checkbox(T("Veterans: some bandits, guards, soldiers, Forsworn already bear old scars", "Vétérans : certains bandits, gardes, soldats, Parjures portent déjà de vieilles cicatrices"), &s.veterans);  // 0.9.41
+			if (s.veterans)
+				UI::SliderFloat(T("How many of them", "Combien d'entre eux"), &s.veteranShare, 0.0f, 1.0f, "%.2f");
 			for (int g = 0; g < Settings::kGroups; ++g) {
 				auto& x = s.groups[g];
 				UI::PushID(9000 + g);
@@ -270,6 +403,11 @@ namespace PCS::Menu
 				if (UI::Checkbox(T("Wounds and scars", "Plaies et cicatrices"), &on))
 					x.on = on;
 				if (on) {
+					if (g == 0) {  // 0.9.47
+						UI::Checkbox(T("Only from bosses, dragons and much stronger enemies", "Seulement par les boss, les dragons et les ennemis bien plus forts"), &s.onlyStrong);
+						if (s.onlyStrong)
+							UI::SliderInt(T("Stronger: levels above mine", "Plus fort : niveaux au-dessus du mien"), &s.strongerBy, 1, 50);
+					}
 					if (g != 3) {  // a beast has no parts of a person
 						for (int p = 0; p < 7; ++p) {
 							bool b = (x.parts >> p) & 1;
@@ -300,15 +438,12 @@ namespace PCS::Menu
 				UI::PopID();
 			}
 			UI::Separator();
-			static const char* note = "";
-			if (UI::Button(T("Save to the INI", "Enregistrer dans l'INI")))
-				note = s.Save() ? T("Saved", "Enregistré") : T("Could not write the INI", "Impossible d'écrire l'INI");
-			UI::SameLine();
-			UI::Text("%s", note);
+			SaveRow();
 		}
 
 		void __stdcall RenderMalus()
 		{
+			Settings::KeepChanges();
 			const auto& s = Settings::Get();
 			if (!s.malus) {
 				UI::TextDisabled("%s", T("Off: tick it in Settings, Maluses", "Désactivés : coche-les dans Réglages, Malus"));
@@ -339,6 +474,7 @@ namespace PCS::Menu
 
 		void __stdcall RenderSettings()
 		{
+			Settings::KeepChanges();
 			auto& s = Settings::Get();
 			bool  again = false;
 			UI::SeparatorText(T("Blows", "Coups"));
@@ -354,7 +490,8 @@ namespace PCS::Menu
 			UI::SliderFloat(T("Seconds between two scars, at least", "Secondes entre deux cicatrices, au moins"), &s.gap, 0.0f, 10.0f, "%.1f");
 			UI::SliderFloat(T("Second wound elsewhere (arms, back, head, legs)", "Deuxième plaie ailleurs (bras, dos, tête, jambes)"), &s.spread, 0.0f, 1.0f, "%.2f");
 			UI::Checkbox(T("Armour protects (a hole lets the blow through)", "L'armure protège (un trou laisse passer le coup)"), &s.armour);
-			UI::SliderInt(T("Scars on me at most (more: longer to paint the whole body again)", "Cicatrices sur moi, au plus (plus : repeindre tout le corps prend plus longtemps)"), &s.most, 16, 128);
+			UI::SliderInt(T("Scars on me at most", "Cicatrices sur moi, au plus"), &s.most, 16, 256);
+			UI::TextDisabled("%s", T("The more there are, the longer it takes to paint the whole body again (when an armour changes it, for example).", "Plus il y en a, plus il faut de temps pour repeindre tout le corps (quand une armure le change, par exemple)."));
 			UI::SeparatorText(T("Kinds of wounds", "Types de plaies"));
 			UI::TextDisabled("%s", T("Unticked: no new wound of that kind (those you have stay; Remove takes them off)", "Décoché : plus de nouvelle plaie de ce type (celles que tu as restent ; Effacer les retire)"));
 			UI::Checkbox(T("Cuts: swords, daggers, axes, arrows", "Coupures : épées, dagues, haches, flèches"), &s.cuts);
@@ -370,6 +507,11 @@ namespace PCS::Menu
 			UI::Checkbox(T("Fresh wounds slow the body (open wounds and scabs)", "Les plaies fraîches gênent le corps (plaies ouvertes et croûtes)"), &s.malus);
 			UI::SliderFloat(T("Strength of the maluses", "Force des malus"), &s.malusStrength, 0.0f, 2.0f, "x %.2f");
 			UI::Checkbox(T("No sprint with an open, serious leg wound (a bandage helps, a deep one must close)", "Pas de sprint avec une plaie sérieuse ouverte à la jambe (un bandage aide, une profonde doit se refermer)"), &s.noSprint);
+			UI::Checkbox(T("Enemies' wounds weigh on them too: slower, weaker (never your followers)", "Les plaies des ennemis les gênent aussi : plus lents, plus faibles (jamais tes suivants)"), &s.foes);  // 0.9.45
+			if (s.foes) {
+				UI::SliderFloat(T("How much", "À quel point"), &s.foeStrength, 0.0f, 4.0f, "x %.2f");
+				UI::SliderFloat(T("Chance a badly hurt enemy yields or runs", "Chance qu'un ennemi mal en point se rende ou s'enfuie"), &s.foeYield, 0.0f, 1.0f, "%.2f");
+			}
 			UI::TextDisabled("%s", T("Before removing the mod: untick, wait a second, then save", "Avant de retirer le mod : décoche, attends une seconde, puis sauvegarde"));
 			UI::SeparatorText(T("Spells", "Sorts"));
 			UI::Checkbox(T("Spells leave scars", "Les sorts laissent des cicatrices"), &s.magic);
@@ -400,16 +542,48 @@ namespace PCS::Menu
 				UI::SliderFloat(T("Vampire: share of permanent scars kept", "Vampire : part des cicatrices permanentes gardées"), &s.vampire.keeps, 0.0f, 1.0f, "%.2f");
 				UI::SliderFloat(T("Werewolf: speed", "Loup-garou : vitesse"), &s.werewolf.speed, 0.1f, 50.0f, "x %.1f");
 				UI::SliderFloat(T("Werewolf: share of permanent scars kept", "Loup-garou : part des cicatrices permanentes gardées"), &s.werewolf.keeps, 0.0f, 1.0f, "%.2f");
+				UI::Checkbox(T("Banes: silver on a werewolf, fire and sun on a vampire heal as a human's", "Faiblesses : l'argent sur un loup-garou, le feu et le soleil sur un vampire guérissent comme chez un humain"), &s.banes);
+				UI::SliderFloat(T("Vampire in daylight: x a human's speed", "Vampire au soleil : x la vitesse d'un humain"), &s.vampireSun, 0.0f, 4.0f, "x %.2f");
 				UI::Checkbox(T("The others too, not only me", "Les autres aussi, pas seulement moi"), &s.kinOthers);
 			}
 			UI::Checkbox(T("Healing potions and spells close open wounds", "Les potions et sorts de soin referment les plaies ouvertes"), &s.potions);
 			UI::Checkbox(T("Care from the inventory", "Se soigner depuis l'inventaire"), &s.fromBag);
 			UI::Checkbox(T("Followers and people treat their own wounds (with the bandages and balms they carry)", "Suivants et PNJ soignent leurs plaies (avec les bandages et baumes qu'ils portent)"), &s.othersTreat);
 			UI::Checkbox(T("The cloth or the balm pot in the hand while treating (with the Poses add-on)", "Le tissu ou le pot de baume dans la main pendant les soins (avec l'add-on des poses)"), &s.clothInHand);
+			UI::Checkbox(T("A sling for a deep arm wound bandaged (with the Poses add-on), splints on a deep one of the forearm or the shin", "Une écharpe pour une plaie profonde du bras bandée (avec l'add-on des poses), une attelle si elle est à l'avant-bras ou au tibia"), &s.gear);
+			if (s.gear) {  // 0.9.43
+				UI::TextDisabled("%s", T("See them now, without a wound (standing still, weapon away):", "Les voir tout de suite, sans plaie (immobile, arme rangée) :"));
+				if (UI::Button(T("Left side", "Côté gauche")))
+					Do([]() { Scars::TryGear(1); });
+				UI::SameLine();
+				if (UI::Button(T("Right side", "Côté droit")))
+					Do([]() { Scars::TryGear(2); });
+				UI::SameLine();
+				if (UI::Button(T("Take them off", "Les enlever")))
+					Do([]() { Scars::TryGear(0); });
+			}
+			UI::Checkbox(T("Washed by water, rain, a bath: the blood that ran from fresh wounds", "L'eau, la pluie, un bain lavent le sang des plaies fraîches"), &s.waterWashes);
+			UI::Checkbox(T("A priest or an apothecary near tends your wounds for gold (Care page)", "Un prêtre ou un apothicaire proche soigne tes plaies contre de l'or (page Soins)"), &s.healers);
+			if (s.healers)
+				UI::SliderFloat(T("Their prices", "Leurs prix"), &s.healerPrice, 0.0f, 5.0f, "x %.2f");
 			UI::Checkbox(T("People remark on your wounds", "Les gens remarquent tes blessures"), &s.remarks);
 			if (s.remarks) {
 				UI::SliderFloat(T("Seconds between two remarks", "Secondes entre deux remarques"), &s.remarkGap, 20.0f, 600.0f, "%.0f");
+				UI::SliderFloat(T("Seconds before the same person speaks again", "Secondes avant que la même personne en reparle"), &s.remarkSame, 0.0f, 3600.0f, "%.0f");
+				UI::Checkbox(T("In a fight: who wounds you, or a follower, says a word", "En combat : qui te blesse, ou un suivant, dit un mot"), &s.remarkFight);
+				if (s.remarkFight)
+					UI::SliderFloat(T("Seconds between two in a fight", "Secondes entre deux en combat"), &s.remarkFightGap, 3.0f, 120.0f, "%.0f");
+				UI::Checkbox(T("An enemy you wound reacts: cries out, swears, begs", "Un ennemi que tu blesses réagit : il crie, jure, supplie"), &s.remarkHurt);  // 0.9.44
+				if (s.remarkHurt)
+					UI::SliderFloat(T("Seconds between two of theirs", "Secondes entre deux réactions"), &s.remarkHurtGap, 3.0f, 120.0f, "%.0f");
+				UI::Checkbox(T("A follower who is wounded says so", "Un suivant blessé le dit"), &s.remarkMate);  // 0.9.45
+				if (s.remarkMate)
+					UI::SliderFloat(T("Seconds between two of a follower's", "Secondes entre deux d'un suivant"), &s.remarkMateGap, 3.0f, 120.0f, "%.0f");
+				UI::SliderFloat(T("Chance that someone near speaks", "Chance qu'une personne proche parle"), &s.remarkChance, 0.0f, 1.0f, "%.2f");
+				UI::SliderFloat(T("Chance when you come up to someone and look at them", "Chance quand tu t'approches de quelqu'un et le regardes"), &s.remarkGreet, 0.0f, 1.0f, "%.2f");
+				UI::SliderFloat(T("Chance a remark names one wound", "Chance qu'une remarque nomme une plaie"), &s.remarkAbout, 0.0f, 1.0f, "%.2f");
 				UI::Checkbox(T("Some mock you, rivals are glad of it", "Certains se moquent de toi, tes rivaux s'en réjouissent"), &s.mockery);
+				UI::Checkbox(T("Show the words too, even when spoken", "Afficher aussi le texte, même quand c'est dit à voix haute"), &s.remarkText);
 				if (UI::Button(T("Test: the nearest person speaks now", "Essai : la personne la plus proche parle"), UI::ImVec2{ 340.0f, 0.0f }))
 					Do([]() { Remarks::Now(); });
 			}
@@ -447,13 +621,7 @@ namespace PCS::Menu
 			UI::Checkbox(T("Detailed log", "Journal détaillé"), &s.debugLog);
 			if (again)
 				Do([]() { Scars::Rebuild(); });
-			static std::string note;
-			if (UI::Button(T("Save to the INI", "Enregistrer dans l'INI")))
-				note = s.Save() ? T("Saved", "Enregistré") : T("Could not write the INI", "Impossible d'écrire l'INI");
-			if (!note.empty()) {
-				UI::SameLine();
-				UI::TextDisabled("%s", note.c_str());
-			}
+			SaveRow();
 			UI::TextDisabled("%s", T("No key is used by default. The INI can give some: [Care] iCareKey, and [Test]", "Aucune touche par défaut. L'INI peut en donner : [Care] iCareKey, et [Test]"));
 		}
 	}
@@ -469,6 +637,7 @@ namespace PCS::Menu
 		SKSEMenuFramework::AddSectionItem(T("Care", "Soins"), RenderCare);
 		SKSEMenuFramework::AddSectionItem(T("Who and where", "Qui et où"), RenderWho);
 		SKSEMenuFramework::AddSectionItem(T("Maluses", "Malus"), RenderMalus);
+		SKSEMenuFramework::AddSectionItem(T("Last blows", "Derniers coups"), RenderBlows);
 		SKSEMenuFramework::AddSectionItem(T("Settings", "Réglages"), RenderSettings);
 		logger::info("menu: added to SKSE Menu Framework");
 	}

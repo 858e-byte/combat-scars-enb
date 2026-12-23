@@ -48,7 +48,7 @@ float PCS_Ripped(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	// tags of skin torn and hanging over the edge, below it: strips, their pale inside up
 	const float lane = PCS_Noise(float3(dot(q, float2(-dn.y, dn.x)) * 0.9 / max(W * 0.15, 0.3), S.y, 7.0));
 	const float tagLen = (0.35 + 0.65 * smoothstep(0.40, 0.85, lane)) * min(min(L, W) * 0.45, 3.5);   // 0.9.19: shorter (long dark bars once dry)
-	// 0.9.19: a strip narrows to a ragged end (16/12: they were square bars)
+	// 0.9.19: a strip narrows to a ragged end (they were square bars)
 	const float tagP = saturate(e / max(tagLen, 0.1));
 	const float tag = smoothstep(0.40 + 0.22 * tagP, 0.50 + 0.22 * tagP, lane + 0.06 * (PCS_Noise(mp * 3.0 + S.y) - 0.5)) * smoothstep(-0.2, 0.15, e)
 	                * smoothstep(tagLen, tagLen * (0.55 + 0.3 * PCS_Noise(mp * 2.0 + S.y + 4.0)), e) * smoothstep(0.0, 0.3, below / max(W, 0.5)) * lay;
@@ -90,7 +90,7 @@ float PCS_Ripped(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 		const float t = dot(d, lev) / 0.46 + S.y;
 		const float id = floor(t), h1 = PCS_Hash(float3(id, S.y, 5.0));
 		const float lost = step(0.82, PCS_Hash(float3(id, S.y, 3.0)));                   // one now and then broken out
-		// 0.9.19: each tooth a rounded crown of its own height, not a rectangle (16/12)
+		// 0.9.19: each tooth a rounded crown of its own height, not a rectangle
 		const float2 tq = float2((frac(t) - 0.5) / (0.40 + 0.06 * h1), (d.z + W * 0.20 + 0.12 * (mid - 0.5)) / (0.36 * (0.85 + 0.3 * h1)));
 		teeth = smoothstep(1.0, 0.86, pow(pow(abs(tq.x), 3.0) + pow(abs(tq.y * 0.9), 3.0), 1.0 / 3.0) + 0.06 * fine) * smoothstep(0.40, 0.60, depth) * in_ * (1.0 - lost);
 		gums = smoothstep(1.9, 1.05, row) * smoothstep(0.30, 0.50, depth) * in_ * (1.0 - teeth);
@@ -105,7 +105,7 @@ float PCS_Ripped(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	{
 		const float wet = PCS_Blood(mp, d, N.xyz, A.xyz, L * 1.2, S.y) * S.z;
 		const float smear = exp(-pow(max(e, 0.0) / 0.9, 2.0)) * smoothstep(0.40, 0.62, mid) * lay;
-		PCS_Paint(lerp(float3(0.26, 0.030, 0.026), float3(0.14, 0.020, 0.017), fine), max(0.92 * wet, 0.80 * smear) * a0);
+		PCS_Paint(lerp(float3(0.26, 0.030, 0.026), float3(0.14, 0.020, 0.017), fine), max(0.92 * wet, 0.80 * smear * PCS_Dry) * a0);
 	}
 	PCS_Paint(lerp(float3(0.20, 0.028, 0.025), float3(0.42, 0.10, 0.08), saturate(1.4 * band - 0.2)), in_ * a0);       // the raw bed
 	PCS_Paint(lerp(float3(0.88, 0.76, 0.50), float3(0.95, 0.86, 0.62), lob.z), 0.85 * fat * a0);                        // yellow fat, in lobes
@@ -128,7 +128,7 @@ float PCS_Ripped(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 	const float crack = smoothstep(0.08, 0.0, abs(PCS_Noise(mp * 1.4 + S.y) - 0.5)) * in_;
 	PCS_Paint(lerp(float3(0.20, 0.050, 0.040), float3(0.12, 0.050, 0.038), smoothstep(0.30, 0.62, mid)), in_ * (1.0 - 0.8 * teeth) * a1);
 	PCS_Paint(float3(0.32, 0.07, 0.06), 0.55 * crack * a1);
-	{  // 0.9.19: a crust is granular, flecked darker, its rim thinner and lighter (16/12: one flat brown)
+	{  // 0.9.19: a crust is granular, flecked darker, its rim thinner and lighter (one flat brown)
 		const float gran = PCS_Noise(mp * 7.5 + S.y + 21.0), rimC = smoothstep(0.35, 0.0, depth) * in_;
 		PCS_Paint(float3(0.05, 0.018, 0.014), 0.50 * smoothstep(0.64, 0.82, gran) * in_ * a1);
 		PCS_Paint(float3(0.36, 0.17, 0.12), 0.45 * rimC * (0.5 + 0.5 * gran) * a1);

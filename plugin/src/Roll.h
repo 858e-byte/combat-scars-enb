@@ -9,4 +9,6 @@ namespace PCS::Roll  // main thread
 	void Show(RE::Actor* a_who, What a_what, bool a_right);  // the game's own linen wrap or honey pot, small, in their right or left hand (third person)
 	void Hide(RE::FormID a_who);
 	void HideAll();
+	RE::NiPointer<RE::NiNode> Model(const std::string& a_model);  // 0.9.49: loaded once, then kept (null: not found). To be copied, never shown itself
+	void                      Preload();                        // ours, as the game starts
 }

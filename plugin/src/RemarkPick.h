@@ -60,6 +60,42 @@ namespace PCS::Remarks
 			return b;
 		}
 	}
+	// 0.9.42: in a fight, of the wound just made: what struck and where
+	inline unsigned InFight(const Skin::Mark& m)
+	{
+		unsigned b = Struck(m);
+		if (Rules::IsBruise(m))
+			b &= ~static_cast<unsigned>(kAsksBleeds);
+		switch (m.family) {  // 0.9.44
+		case Magic::kFire:
+		case Magic::kColdfire:
+		case Magic::kLava:
+		case Magic::kSun:
+		case Magic::kScald:
+			b |= kAsksFire;
+			break;
+		case Magic::kFrost:
+			b |= kAsksFrost;
+			break;
+		case Magic::kShock:
+			b |= kAsksShock;
+			break;
+		default:
+			break;
+		}
+		switch (Rules::PartAt(m.at, m.face, m.head != 0)) {
+		case Rules::kHead:
+			return b | kAsksHead;
+		case Rules::kArms:
+		case Rules::kHands:
+			return b | kAsksArm;
+		case Rules::kLegs:
+		case Rules::kFeet:
+			return b | kAsksLeg;
+		default:
+			return b;
+		}
+	}
 	inline bool Fits(const LineRow& a_line, unsigned a_have) { return (a_line.yes & ~a_have) == 0 && (a_line.no & a_have) == 0; }
 
 	// a_marks: only those that show. a_foul: dirt or an infection

@@ -8,6 +8,8 @@
 #include "Scars.h"
 #include "Settings.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <random>
@@ -37,6 +39,10 @@ namespace PCS::Dirt
 			std::uint32_t  from = 0;  // bits: Infection::Kind
 		};
 		std::vector<Disease> g_sick;
+		// 0.9.52: those the player has from a wound (kept in the save, record 'PCSD'): only they count for "at the same time, at most"
+		std::vector<RE::SpellItem*> g_ours;
+		std::atomic<State>          g_state{ State::kOff };
+		float                       g_spared = 1.0f, g_over = 0.0f;  // since the last word in the log: the chance that nothing came, the days
 
 		// what was seen at the last look
 		float             g_day = -1.0f;      // the day of the game; < 0: no look yet
@@ -44,7 +50,7 @@ namespace PCS::Dirt
 		float             g_bathPeak = -1.0f;
 		float             g_washedOn = -10.0f;
 		int               g_bled = 0;
-		Clock::time_point g_bledAt{};
+		Clock::time_point g_bledAt{}, g_said{};
 
 		const char* T(const char* a_en, const char* a_fr) { return Scars::French() ? a_fr : a_en; }
 		void        Tell(const char* a_text) { RE::SendHUDMessage::ShowHUDMessage(a_text); }
@@ -184,18 +190,47 @@ namespace PCS::Dirt
 			logger::info("dirt: {} disease(s) a wound may give, {} not in this game, {} not understood", g_sick.size(), absent, bad);
 		}
 
+		// 0.9.52: how things stand, for the menu and the log. An illness that came from elsewhere (a wolf, a trap) counted as one of a wound's:
+		// with the setting at one, nothing could be caught any more, and nothing said so
+		void Say(RE::Actor* a_player, float a_resist, int a_ours)
+		{
+			const auto& set = Settings::Get();
+			g_state = !set.infects ? State::kOff : a_ours >= set.infectMost ? State::kFull : a_resist >= 1.0f ? State::kImmune : State::kMay;
+			std::string now = "off in the settings";
+			if (set.infects) {
+				std::string ill;
+				for (auto& s : g_sick)
+					if (a_player->HasSpell(s.spell))
+						ill += std::format("{}{} ({})", ill.empty() ? "" : ", ", s.spell->GetName(), std::ranges::contains(g_ours, s.spell) ? "of a wound" : "not of a wound");
+				now = std::format("on, x {:.2f}, {} at most, resistance to disease {:.0f}%, ill of: {}{}", set.infectStrength, set.infectMost, a_resist * 100.0f, ill.empty() ? "nothing" : ill,
+					g_state == State::kFull ? " - no other until it is cured" : g_state == State::kImmune ? " - immune" : "");
+			}
+			static std::string last;
+			if (now != last)
+				logger::info("infection: {}", now);
+			last = std::move(now);
+		}
+
 		void Infect(RE::Actor* a_player, const std::vector<Skin::Mark>& a_marks, float a_days)
 		{
 			const auto& set = Settings::Get();
-			if (std::ranges::count_if(g_sick, [&](auto& s) { return a_player->HasSpell(s.spell); }) >= set.infectMost)
-				return;
+			std::erase_if(g_ours, [&](auto* s) { return !a_player->HasSpell(s); });  // cured
 			auto*       values = a_player->AsActorValueOwner();
 			const float resist = (values ? values->GetActorValue(RE::ActorValue::kResistDisease) : 0.0f) / 100.0f;
+			Say(a_player, resist, static_cast<int>(g_ours.size()));
+			if (!set.infects || g_state == State::kFull || a_days <= 0.0f)
+				return;
 			const float dirt = HowDirty(a_player);
 			const auto  rates = RatesNow();
+			int         open = 0;
 			for (auto& m : a_marks) {  // each wound has its own luck
 				const float day = Infection::ADay(m, rates, dirt);
-				if (day <= 0.0f || Roll() >= Infection::Over(day, a_days, resist))
+				if (day <= 0.0f)
+					continue;
+				++open;
+				const float now = Infection::Over(day, a_days, resist);
+				g_spared *= 1.0f - now;
+				if (Roll() >= now)
 					continue;
 				const auto                 kind = Infection::KindOf(m);
 				std::vector<RE::SpellItem*> may;
@@ -206,10 +241,20 @@ namespace PCS::Dirt
 					continue;
 				auto* sick = may[(std::min)(static_cast<std::size_t>(Roll() * static_cast<float>(may.size())), may.size() - 1)];
 				a_player->AddSpell(sick);
+				g_ours.push_back(sick);
+				g_spared = 1.0f;
+				g_over = 0.0f;
 				const auto& at = Rules::kPartNames[Rules::PartAt(m.at, m.face, m.head != 0)];
 				logger::info("dirt: scar {} ({}, {}) is infected: {} ({:.1f}% a day, dirt {:.2f})", m.id, Infection::kInfo[kind].word, at.en, sick->GetName(), day * 100.0f, dirt);
 				Tell(std::format("{} ({}): {}", T("A wound is infected", "Une plaie s'est infectée"), T(at.en, at.fr), sick->GetName()).c_str());
 				return;  // one at a time
+			}
+			g_over += a_days;
+			if (g_over >= 1.0f) {
+				if (g_spared < 1.0f)
+					logger::info("infection: none in {:.1f} day(s) of the game: the chance was {:.0f}% ({} wound(s) that may, dirt {:.2f})", g_over, (1.0f - g_spared) * 100.0f, open, dirt);
+				g_spared = 1.0f;
+				g_over = 0.0f;
 			}
 		}
 	}
@@ -250,6 +295,34 @@ namespace PCS::Dirt
 		g_bathPeak = -1.0f;
 		g_washedOn = -10.0f;
 		g_bled = 0;
+		g_ours.clear();
+		g_spared = 1.0f;
+		g_over = 0.0f;
+	}
+
+	State Now() { return g_state; }
+
+	void Save(SKSE::SerializationInterface* a_intfc)
+	{
+		std::vector<RE::FormID> ids;
+		for (auto* s : g_ours)
+			ids.push_back(s->GetFormID());
+		if (!ids.empty() && (!a_intfc->OpenRecord('PCSD', 1) || !a_intfc->WriteRecordData(ids.data(), static_cast<std::uint32_t>(ids.size() * 4))))
+			logger::error("save: could not write the diseases of the wounds");
+	}
+
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length)
+	{
+		if (a_version != 1 || a_length % 4 || a_length > 1024)
+			return;
+		std::vector<RE::FormID> ids(a_length / 4);
+		ids.resize(a_intfc->ReadRecordData(ids.data(), a_length) / 4);
+		for (const auto was : ids) {
+			RE::FormID id = 0;
+			if (a_intfc->ResolveFormID(was, id))
+				if (auto* s = RE::TESForm::LookupByID<RE::SpellItem>(id); s && !std::ranges::contains(g_ours, s))
+					g_ours.push_back(s);
+		}
 	}
 
 	void Bled(int a_level)
@@ -266,6 +339,9 @@ namespace PCS::Dirt
 		const auto& set = Settings::Get();
 		if (!Here() && !set.infects) {
 			g_day = -1.0f;
+			g_state = State::kOff;
+			if (auto* who = RE::PlayerCharacter::GetSingleton())
+				Say(who, 0.0f, 0);  // off: once in the log
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -286,6 +362,7 @@ namespace PCS::Dirt
 			for (auto& m : io_marks)
 				if (m.age < 1.0f && !Rules::IsBruise(m)) {
 					Rules::Close(m, 60.0f, today, Scars::Pace(), set.realTime);
+					m.cause |= Skin::Mark::kWashed;  // 0.9.41: the blood that ran from it too
 					++n;
 				}
 			if (n) {
@@ -293,6 +370,10 @@ namespace PCS::Dirt
 				logger::info("dirt: washed, {} open wound(s) cleaned", n);
 				Tell(T("Your wounds are clean", "Tes plaies sont propres"));
 			}
+		}
+		if (const auto now = Clock::now(); now - g_said > 2s) {  // how it stands, without waiting for half an hour of the game
+			g_said = now;
+			Infect(player, io_marks, 0.0f);
 		}
 		if (days < 0.02f)  // by half hours of the game: a second's worth is lost in a float after some hundred days
 			return;

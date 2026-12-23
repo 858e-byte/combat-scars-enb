@@ -98,7 +98,7 @@ namespace PCS::Infection
 		float           x = r.risk[KindOf(m)] * 0.01f * r.strength * deep[(std::min)(m.level, 2u)];
 		x *= gore ? 1.5f : 1.0f;                              // torn flesh
 		x *= m.age < 1.0f ? 1.0f : 0.2f;                      // under a scab
-		x *= m.rate > 1.01f ? r.bandaged : 1.0f;
+		x *= m.rate <= 1.01f ? 1.0f : m.soiled >= Rules::kFoul ? 1.5f : r.bandaged;   // 0.9.41: a foul bandage keeps the dirt on it
 		x *= 1.0f - std::clamp(m.care, 0.0f, 1.0f);           // a balm, an antidote
 		if (a_dirt >= 0.0f)                                   // washed 0.5, ordinary 1, filthy: the setting
 			x *= a_dirt < 0.4f ? 0.5f + a_dirt * 1.25f : 1.0f + (r.filthy - 1.0f) * (std::min)((a_dirt - 0.4f) / 0.6f, 1.0f);

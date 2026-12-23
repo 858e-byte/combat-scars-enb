@@ -3,16 +3,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $fxc = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe'
 Set-Location "$root\shaders"
-& $fxc /nologo /O3 /T vs_5_0 /E vs /I . /Fo PCS\Bake_vs.cso PCS\Bake.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E ps /I . /Fo PCS\Bake_ps.cso PCS\Bake.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E slope /I . /Fo PCS\Bake_slope.cso PCS\Bake.hlsl; if ($LASTEXITCODE) { exit 1 }
-# ENB edition: the scars put into copies of the skin's own textures (Merge.hlsl)
-& $fxc /nologo /O3 /T vs_5_0 /E vs /I . /Fo PCS\Merge_vs.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T vs_5_0 /E full /I . /Fo PCS\Merge_full.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E copy /I . /Fo PCS\Merge_copy.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E colour /D MODELSPACENORMALS /I . /Fo PCS\Merge_colour.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E normal /D MODELSPACENORMALS /I . /Fo PCS\Merge_msn.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E normal /I . /Fo PCS\Merge_tangent.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-# 0.2.0: a model-space body's specular map; a fur shell's colour (the coat opens along the wound)
-& $fxc /nologo /O3 /T ps_5_0 /E specular /D MODELSPACENORMALS /I . /Fo PCS\Merge_specular.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
-& $fxc /nologo /O3 /T ps_5_0 /E colour /D MODELSPACENORMALS /D DO_ALPHA_TEST /I . /Fo PCS\Merge_fur.cso PCS\Merge.hlsl; if ($LASTEXITCODE) { exit 1 }
+# at once: two of them take a minute each. Then, ENB edition: the scars put into copies of the skin's own textures (Merge.hlsl): the colour, a
+# model-space or tangent-space normal, a model-space body's specular map, a fur shell's colour (the coat opens along the wound)
+$all = foreach ($p in @(
+		@('vs_5_0', 'vs', 'Bake', 'vs', ''), @('ps_5_0', 'ps', 'Bake', 'ps', ''), @('ps_5_0', 'aside', 'Bake', 'aside', ''), @('ps_5_0', 'slope', 'Bake', 'slope', ''),
+		@('vs_5_0', 'vs', 'Merge', 'vs', ''), @('vs_5_0', 'full', 'Merge', 'full', ''), @('ps_5_0', 'copy', 'Merge', 'copy', ''),
+		@('ps_5_0', 'colour', 'Merge', 'colour', '/D MODELSPACENORMALS'), @('ps_5_0', 'normal', 'Merge', 'msn', '/D MODELSPACENORMALS'), @('ps_5_0', 'normal', 'Merge', 'tangent', ''),
+		@('ps_5_0', 'specular', 'Merge', 'specular', '/D MODELSPACENORMALS'), @('ps_5_0', 'colour', 'Merge', 'fur', '/D MODELSPACENORMALS /D DO_ALPHA_TEST'))) {
+	Start-Process $fxc "/nologo /O3 /T $($p[0]) /E $($p[1]) $($p[4]) /I . /Fo PCS\$($p[2])_$($p[3]).cso PCS\$($p[2]).hlsl" -NoNewWindow -PassThru | ForEach-Object { $null = $_.Handle; $_ }
+}
+$all | ForEach-Object { $_.WaitForExit() }
+if ($all | Where-Object { $_.ExitCode -ne 0 }) { exit 1 }

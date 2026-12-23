@@ -23,6 +23,7 @@ namespace PCS::Oar
 		std::uint8_t open = 0;      // 1 + the worst level (Rules::Level) of an open wound there; 0: none
 		std::uint8_t unhealed = 0;  // the same for an open wound or a scab
 		bool         bandaged = false, burned = false, burnedOpen = false, poisoned = false;
+		bool         sling = false;  // 0.9.41: the arm of that side in a sling (GearRules.h)
 	};
 	// the part or the finer place (0.9.32), + kPlaces on the left side only, + twice that on the right side only (0.9.28)
 	struct Summary : std::array<Part, Fine::kPlaces * Fine::kSides>

@@ -1,5 +1,5 @@
 // Procedural Combat Scars - which scar a harmful magic effect leaves, how large and how deep. No game code: tools\magic_test runs
-// this file on every harmful effect of his mods.
+// this file on every harmful effect of the mods read.
 // Copyright (C) 2026 nozarashi001
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From Procedural Armor Destruction's Element.h (what resists it, its keywords, a few words of its name), with the families armour

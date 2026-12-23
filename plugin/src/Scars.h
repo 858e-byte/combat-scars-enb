@@ -30,6 +30,7 @@ namespace PCS::Scars
 		int          gore = -1;              // the menu's: that one (TestGore)
 		std::uint32_t hint = 0;              // 0.9.8: the kind of beast (Rules::HintOf)
 		std::uint32_t more = 0;              // 0.9.8, the menu's: that wound of the catalogue (Rules::kSerrated...)
+		RE::FormID   by = 0, with = 0;       // 0.9.41: who struck, the weapon (its story; silver)
 	};
 	void Take(const Strike& a_s);
 	bool BeastWithSkin(RE::Actor* a_actor);  // 0.9.10: an animal or a monster with a hide to mark (bCreatures)
@@ -40,6 +41,7 @@ namespace PCS::Scars
 		RE::NiPoint3 at, toward;  // where it landed, the side it came from (world)
 		bool         placed = false, test = false, head = false;
 		std::uint32_t onto = 0;  // on that mark: the element of the beast that made it
+		RE::FormID   by = 0, with = 0;  // 0.9.41: who cast it, its effect (its story)
 	};
 	std::uint32_t Newest();  // the id of the last mark made
 	bool          Reached(RE::FormID a_who, std::uint32_t a_id);  // that mark of that one opened the skin (not a bruise under an armour)
@@ -52,10 +54,12 @@ namespace PCS::Scars
 	void SetFate(std::uint32_t a_id, std::uint32_t a_fate);  // Rules::Fate
 
 	void Make(int a_place);
+	void TryGear(int a_side);  // the menu's, 0.9.43: the sling and the splints shown without a wound: 0 off, 1 left, 2 right
 	void TestSmall();  // the next small one
 	void TestBig();    // the next big one
 	void NextAge();    // all of them: fresh, scab, pink, healed, and fresh again
 	void SetAge(std::uint32_t a_id, float a_age);  // 0 fresh .. 3 healed; id 0: all
+	bool  OnShow(std::uint32_t a_id);                // 0.9.39: that mark of the player's is on a skin drawn now. Main thread
 	float Pace();                                  // 0.9.39: the player's speed of healing, what they are counted. Main thread
 	std::uint32_t PlayerKin();                     // Kin::Kin, as last seen (any thread)
 	bool HasPersonsBody(const RE::TESRace* a_race);  // 0.9.39: a race the player has, or one made as it (a vampire's), not a beast's form
@@ -63,6 +67,7 @@ namespace PCS::Scars
 	void Remove(std::uint32_t a_id);               // id 0: all
 	void MeltNow();                                // the menu's: every small old mark that can (Melt.h)
 	void Tick();                                   // about once a second
+	void Step();                                   // 0.9.45: once a frame, while someone's marks are still to be placed or painted
 	void Forget();                                 // a new game, a load: everyone's
 	void ForgetOthers();
 	bool Known(RE::FormID a_who);                  // has scars already, or there is room for one more
@@ -91,12 +96,33 @@ namespace PCS::Scars
 		int           side = 0;  // 0.9.34: 1 left, 2 right
 		bool          bandaged = false;
 		bool          unwrap = false;  // 0.9.34: its bandage can be taken off
+		std::string   by, with, where, when;  // 0.9.41: its story; empty: not known
+		bool          bane = false;           // 0.9.41: heals as a human's (silver on a werewolf, fire on a vampire)
+		float         soiled = 0;             // 0.9.41: its bandage, 0 clean to 3 foul (Rules::kFoul: to be changed)
 		float         care = 0;
 		float         infection = 0;  // 0.9.28: the risk a day
 		Rules::No     bandage = Rules::No::kFine, balm = Rules::No::kFine;
 		int           skins = 0;  // on how many skins it shows now
 	};
 	std::vector<View> List();
+	struct Blow  // 0.9.41: one of the last blows and spells on the player, and what came of it (the menu's "Last blows")
+	{
+		std::uint64_t n = 0;
+		std::string   at, by, with;   // the game's hour, who, with what
+		std::string   why;            // what came of it, as the log says it (Menu.cpp tells it plainly)
+		bool          made = false, spell = false;
+		float         hurt = 0;       // the share of the health it took
+		int           part = -1;      // Rules::Part of the mark made
+		std::uint32_t level = 0;
+	};
+	std::vector<Blow> Blows();  // the newest first
+	struct Team  // 0.9.41: a follower near, wounded, for the menu's care page (any thread)
+	{
+		RE::FormID        id = 0;
+		std::string       name;
+		std::vector<View> wounds;
+	};
+	std::vector<Team> Followers();
 
 	void Save(SKSE::SerializationInterface* a_intfc);
 	void Load(SKSE::SerializationInterface* a_intfc);

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace PCS::Skin
@@ -95,7 +96,27 @@ namespace PCS::Skin
 		float                        born = kNotTold;      // the day of the game it was made (before the first day for an old one)
 		// 0.9.34
 		std::uint32_t                eased = 0;            // 1: its bandage took one degree off; off while still open, it comes back
+		// 0.9.41 (save: Story): what made it, as the menu tells it. Names cut to fit, UTF-8, ended by a 0; empty: not known (a mark of before)
+		std::array<char, 40>         by{}, with{}, where{};  // who struck, with what, in what place
+		std::array<char, 32>         when{};               // the day of the game, as its calendar says it
+		std::uint32_t                cause = 0;            // Cause bits: what weakens a werewolf's healing of it
+		float                        wrapped = kNotTold;   // 0.9.41: the day its bandage was put on (Rules::Soiled)
+		// not saved: worked out as it heals
+		float                        soiled = 0;           // 0.9.41: how dirty its bandage is, 0 clean to 3 foul
+		enum Cause : std::uint32_t { kSilver = 1, kWashed = 2 };  // kWashed: the blood that ran from it washed off (water, rain, a bath)
 	};
+	// a name into one of those, cut on a whole character
+	template <std::size_t N>
+	inline void Name(std::array<char, N>& o, std::string_view a_text)
+	{
+		o.fill(0);
+		std::size_t n = (std::min)(a_text.size(), N - 1);
+		while (n > 0 && n < a_text.size() && (static_cast<unsigned char>(a_text[n]) & 0xC0) == 0x80)
+			--n;  // not in the middle of a character
+		std::memcpy(o.data(), a_text.data(), n);
+	}
+	template <std::size_t N>
+	inline std::string Said(const std::array<char, N>& a) { return std::string(a.data(), strnlen(a.data(), N)); }
 
 	struct Placed  // what the shader needs
 	{
@@ -286,29 +307,61 @@ namespace PCS::Skin
 
 	// a place at random, by the surface, on the side a_toward is (a_roll, a_roll2: 0..1)
 	// a_in: only where it says so (middle, normal of the triangle)
+	// 0.9.48: the shares worked out once for several draws (a blow asked them up to 24 times, two or three passes each)
+	class Scatterer
+	{
+	public:
+		template <class F>
+		Scatterer(const Mesh& a_mesh, const V3& a_toward, F&& a_in) :
+			m(&a_mesh), share(a_mesh.tris.size())
+		{
+			for (std::size_t i = 0; i < share.size(); ++i) {
+				const auto& t = m->tris[i];
+				const V3    n = TriNormal(*m, t);
+				const float s = Dot(n, a_toward) - 0.25f * Len(n);
+				share[i] = s > 0.0f && a_in((m->pos[t[0]] + m->pos[t[1]] + m->pos[t[2]]) * (1.0f / 3.0f), n) ? s : 0.0f;
+				all += share[i];
+			}
+		}
+		Found Draw(float a_roll, float a_roll2) const
+		{
+			float at = a_roll * all;
+			for (std::size_t i = 0; i < share.size(); ++i)
+				if ((at -= share[i]) <= 0 && share[i] > 0) {
+					Found       f;
+					const auto& t = m->tris[i];
+					f.tri = static_cast<int>(i);
+					f.w = { 0.5f, 0.5f * a_roll2, 0.5f * (1 - a_roll2) };
+					f.at = m->pos[t[0]] * f.w[0] + m->pos[t[1]] * f.w[1] + m->pos[t[2]] * f.w[2];
+					f.dist = 0;
+					return f;
+				}
+			return {};
+		}
+
+	private:
+		const Mesh*        m;
+		std::vector<float> share;
+		float              all = 0;
+	};
 	template <class F>
 	inline Found ScatterIn(const Mesh& m, const V3& a_toward, float a_roll, float a_roll2, F&& a_in)
 	{
-		float all = 0;
-		auto  share = [&](const std::array<std::uint16_t, 3>& t) {
-			const V3    n = TriNormal(m, t);
-			const float s = Dot(n, a_toward) - 0.25f * Len(n);
-			return s > 0.0f && a_in((m.pos[t[0]] + m.pos[t[1]] + m.pos[t[2]]) * (1.0f / 3.0f), n) ? s : 0.0f;
-		};
-		for (const auto& t : m.tris)
-			all += share(t);
-		float at = a_roll * all;
-		for (std::size_t i = 0; i < m.tris.size(); ++i)
-			if ((at -= share(m.tris[i])) <= 0 && share(m.tris[i]) > 0) {
-				Found       f;
-				const auto& t = m.tris[i];
-				f.tri = static_cast<int>(i);
-				f.w = { 0.5f, 0.5f * a_roll2, 0.5f * (1 - a_roll2) };
-				f.at = m.pos[t[0]] * f.w[0] + m.pos[t[1]] * f.w[1] + m.pos[t[2]] * f.w[2];
-				f.dist = 0;
-				return f;
-			}
-		return {};
+		return Scatterer(m, a_toward, a_in).Draw(a_roll, a_roll2);
+	}
+
+	// the skin a mark is to be tied to instead of its own: none while a skin of its own kind is among a_skins, else the largest one larger
+	// than its own that has it. 0.9.48: its own is looked for first: asking every skin for each took about 11 of the 17 ms of a blow (a log)
+	inline const Mesh* Better(const std::vector<const Mesh*>& a_skins, const Mark& m)
+	{
+		for (auto* s : a_skins)
+			if (s->Kind() == m.kind)
+				return nullptr;
+		const Mesh* best = nullptr;
+		for (auto* s : a_skins)
+			if (s->pos.size() > (m.kind >> 32) && (!best || s->pos.size() > best->pos.size()) && Closest(*s, m.at, m.face, 1.2f).tri >= 0)
+				best = s;
+		return best;
 	}
 
 	inline Found Scatter(const Mesh& m, const V3& a_toward, float a_roll, float a_roll2)

@@ -156,11 +156,18 @@ float PCS_More(float3 mp, float a_px, float4 P, float4 A, float4 N, float4 S)
 		const float dots = stitch * exp(-pow((abs(v) - (w + 0.38)) / 0.07, 2.0)) * lay, bar = stitch * smoothstep(w + 0.42, w + 0.30, abs(v)) * lay;
 		core = max(line_, dots);
 		PCS_Paint(float3(0.05, 0.04, 0.04), max(0.9 * bar * (1.0 - line_), 0.0) * (a0 + a1));    // black thread while it holds
+		// 0.9.41: seen when its bandage comes off: each hole a dark red point, a knot on one side, the lips red and a little swollen
+		const float knot = stitch * exp(-pow((v - (w + 0.46)) / 0.12, 2.0) - pow((k - 0.5) / 0.08, 2.0)) * lay;
+		const float holes = stitch * exp(-pow((abs(v) - (w + 0.38)) / 0.11, 2.0)) * lay;
+		PCS_Paint(float3(0.30, 0.05, 0.04), 0.90 * holes * (1.0 - knot) * (a0 + 0.7 * a1));
+		PCS_Paint(float3(0.04, 0.03, 0.03), 0.95 * knot * (a0 + a1));
+		PCS_Tint(float3(1.0, 0.74, 0.72), 0.45 * smoothstep(w + 0.9, w, abs(v)) * step(abs(u), L * 1.05) * lay * (a0 + 0.5 * a1));
 		PCS_Paint(float3(0.30, 0.06, 0.05), line_ * a0);
 		PCS_Paint(float3(0.26, 0.10, 0.08), line_ * a1);
 		PCS_Tint(float3(1.00, 0.68, 0.66), (line_ + dots) * a2);
 		PCS_Tint(float3(1.14, 1.10, 1.08), (0.8 * line_ + 0.9 * dots) * a3);
-		h = (-0.10 * line_ + 0.04 * bar) * a0 + (0.03 * line_ - 0.03 * dots) * (a2 + a3);
+		h = (-0.10 * line_ + 0.04 * bar + 0.05 * knot) * a0 + 0.04 * knot * a1 + (0.03 * line_ - 0.03 * dots) * (a2 + a3);
+		h += 0.05 * smoothstep(w + 0.9, w, abs(v)) * step(abs(u), L * 1.05) * lay * a0;
 	}
 	else [branch] if (kind == 49)  // ---- a wedge: an axe's V, one lip clean, the other crushed and bruised
 	{

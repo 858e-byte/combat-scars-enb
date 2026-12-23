@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Oar.h"
 
+#include "GearRules.h"
 #include "Magic.h"
 #include "Roll.h"
 #include "Rules.h"
@@ -328,13 +329,35 @@ namespace PCS::Oar
 			Conditions::INumericConditionComponent* _what = nullptr;
 		};
 
+		// 0.9.41: the arm of that side in a sling: the poses add-on holds it so, standing still
+		class Sling : public Base
+		{
+		public:
+			static constexpr std::string_view CONDITION_NAME = "PCS_Sling"sv;
+			Sling() { _part = AddPart(); }
+			[[nodiscard]] REL::Version GetRequiredVersion() const override { return { 0, 9, 41 }; }
+			[[nodiscard]] RE::BSString GetName() const override { return CONDITION_NAME.data(); }
+			[[nodiscard]] RE::BSString GetDescription() const override { return "Procedural Combat Scars: true if that arm (\"left arm\", \"right arm\") is in a sling: a deep wound of it, bandaged."; }
+
+		protected:
+			bool EvaluateImpl(RE::TESObjectREFR* a_refr, RE::hkbClipGenerator*, void*) const override
+			{
+				std::shared_ptr<const std::unordered_map<RE::FormID, Summary>> hold;
+				const auto* p = Asked(a_refr, _part, hold);
+				return p && p->sling;
+			}
+
+		private:
+			Conditions::ITextConditionComponent* _part = nullptr;
+		};
+
 		template <class T>
 		void Add()
 		{
 			// ENB edition: told under the main mod's name and the version it comes from, which the Poses add-on and the animation patches ask
 			// for ("requiredPlugin"): the same add-ons serve both editions (never installed together)
 			auto*      api = OAR_API::Conditions::GetAPI();
-			const auto done = api ? api->AddCustomCondition(SKSE::GetPluginHandle(), "ProceduralCombatScars", REL::Version(0, 9, 39, 0), T::CONDITION_NAME.data(), ::Conditions::CustomCondition::GetFactory<T>()) :
+			const auto done = api ? api->AddCustomCondition(SKSE::GetPluginHandle(), "ProceduralCombatScars", REL::Version(0, 9, 47, 0), T::CONDITION_NAME.data(), ::Conditions::CustomCondition::GetFactory<T>()) :
 			                        OAR_API::Conditions::APIResult::Failed;
 			switch (done) {
 			case OAR_API::Conditions::APIResult::OK:
@@ -371,6 +394,11 @@ namespace PCS::Oar
 				x.poisoned = x.poisoned || (m.family == Magic::kVenom && m.care < 0.59f);
 			}
 		}
+		if (const auto gear = GearRules::Wants(a_marks); gear.any() && Settings::Get().gear)  // 0.9.41
+			for (int side = 0; side < 2; ++side)
+				if (gear.on[GearRules::kSling][side])
+					for (const int p : { static_cast<int>(Rules::kArms), Rules::kArms + (side + 1) * static_cast<int>(Fine::kPlaces), static_cast<int>(Rules::kAnywhere) })
+						s[p].sling = true;
 		if (const auto* w = Fine::Worst(a_marks)) {
 			s.worstPart = std::clamp(Rules::PartAt(w->at, w->face, w->head != 0), 1, 7);
 			s.worstPlace = Fine::Of(*w);
@@ -458,5 +486,6 @@ namespace PCS::Oar
 		Add<Poisoned>();
 		Add<Worst>();
 		Add<Treats>();
+		Add<Sling>();
 	}
 }

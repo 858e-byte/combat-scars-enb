@@ -13,6 +13,7 @@ namespace PCS::Care
 	void ChooseUnwrap();                             // 0.9.34: which bandage to take off, asked in a box
 	void Others();                                   // 0.9.36, about once a second: followers and people treat their own wounds with what they carry
 	void GiveForTest();                              // 0.9.10: two bandages and two balms, to try them
+	void TreatFollower(RE::FormID a_who, std::uint32_t a_mark, bool a_balm);  // 0.9.41, the menu's: with what the player carries
 
 	struct Object  // what is carried, for the menu (any thread)
 	{

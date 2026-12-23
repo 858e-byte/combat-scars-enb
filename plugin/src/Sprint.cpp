@@ -18,7 +18,7 @@ namespace PCS::Sprint
 
 		std::atomic<int> g_hurt{ 0 };  // Malus::LegGivesWay
 
-		// his own legs: not a horse's, nor a werewolf's
+		// the player's own legs: not a horse's, nor a werewolf's
 		bool OnFoot(RE::PlayerCharacter* a_player)
 		{
 			auto* race = a_player->GetRace();

@@ -136,7 +136,7 @@ float PCS_Zone(float3 mp, float3 a_nrm, float a_px, float4 P, float4 A, float4 N
 		float       burnt = smoothstep(lava ? 0.70 : 1.00, lava ? 0.74 : 1.14, t + (lava ? 0.08 : 0.60) * (fine - 0.5) + (lava ? 0.07 : 0.50) * (mid - 0.5));  // lava: a sharp edge, one piece
 		if (sun || steam)
 			burnt = 0.0;
-		// 0.9.19: blisters in clusters, of many sizes, some burst (16/12: steam's were even beads all over)
+		// 0.9.19: blisters in clusters, of many sizes, some burst (steam's were even beads all over)
 		const float clus = smoothstep(0.38, 0.62, big + 0.35 * (mid - 0.5) + 0.25 * (t - 0.4));
 		const float bsize = 0.10 + 0.34 * cell.z * cell.z;
 		const float bub0 = cs > 0.0 && !lava ? sqrt(saturate(1.0 - pow(cell.x / bsize, 2.0))) * step(kind == 5 ? 0.30 : 0.45, cell.z) * smoothstep(0.34, 0.48, t) * (1.0 - burnt) * clus : 0.0;
@@ -186,7 +186,7 @@ float PCS_Zone(float3 mp, float3 a_nrm, float a_px, float4 P, float4 A, float4 N
 			h += (0.08 * lifted - 0.08 * gone_ + 0.05 * burnt - 0.16 * cracks * burnt) * a0 + (0.06 * gone_ - 0.04 * cracks * gone_) * a1;
 			PCS_Gloss += 0.20 * gone_ * a0;   // wet
 		} else {
-			// 0.9.19 (16/12: "cold fire a flat sky blue, the sun an even orange"): cold fire burns like frostbite, blanched and waxy in the
+			// 0.9.19 (cold fire was a flat blue, the sun an even orange): cold fire burns like frostbite, blanched and waxy in the
 			// middle, blue-violet and mottled around, a red line at its edge; the sun reddens, then the skin peels
 			const float pore = 0.55 + 0.9 * PCS_Noise(mp * 8.0), mott = smoothstep(0.30, 0.70, PCS_Cloud(mp * 0.8 + S.y * 2.0 + 17.0) + 0.3 * (fine - 0.5));
 			if (cold) {
@@ -353,7 +353,7 @@ float PCS_Zone(float3 mp, float3 a_nrm, float a_px, float4 P, float4 A, float4 N
 		PCS_Paint(float3(0.275, 0.165, 0.094), p * (0.80 + 0.2 * fine) * a1);
 		PCS_Paint(float3(0.118, 0.078, 0.063), 0.85 * deep * smoothstep(0.42, 0.56, fine) * a1);
 		// corrosion: pits eaten into the skin, some run together, raw at the bottom, their edge yellow and melted
-		// 0.9.19: fewer pits, ragged, where it lay thickest (16/12: a sheet of round holes, too even)
+		// 0.9.19: fewer pits, ragged, where it lay thickest (a sheet of round holes, too even)
 		const float keep_ = step(0.58, cell.z) * smoothstep(0.40, 0.65, mid + 0.4 * deep);
 		const float cx = cell.x + 0.16 * (PCS_Noise(mp * 4.5 + S.y) - 0.5);
 		const float eat = saturate(0.20 + 1.1 * deep) * (0.22 + 0.42 * cell.z) + 0.10 * (fine - 0.5), hollow = smoothstep(0.05, -0.09, cx - eat) * p * keep_;

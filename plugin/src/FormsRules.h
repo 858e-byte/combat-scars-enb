@@ -18,7 +18,7 @@ namespace PCS::Forms
 		kLight = 1u << 9, kHead = 1u << 10, kFire = 1u << 11, kLava = 1u << 12, kFrost = 1u << 13, kShock = 1u << 14, kPoison = 1u << 15, kAcid = 1u << 16,
 		kBlood = 1u << 17, kDrain = 1u << 18, kSacred = 1u << 19, kStone = 1u << 20, kContact = 1u << 21, kCare = 1u << 22, kPlant = 1u << 23, kTentacle = 1u << 24
 	};
-	// what each of his 120 can come from (index.csv, by its name and matter)
+	// what each of the 120 can come from (index.csv, by its name and matter)
 	inline constexpr std::uint32_t kCause[kModels]{
 		// contusions and pressures
 		kBlunt, kBlunt, kBlunt, kBlunt, kBlunt | kHoof, kBlunt, kBlunt, kBlunt, kBlunt, kBlunt,
@@ -104,7 +104,7 @@ namespace PCS::Forms
 		const float often = (bits & (kClaw | kBite | kHorn | kHoof | kPlant | kTentacle)) ? 0.30f : 0.25f;
 		return a_roll < often ? Pick(bits, 10, 60, false, a_which) : 0u;   // never a bruise for an open wound
 	}
-	// gore: half the time, one of his (the head's own on the head)
+	// gore: half the time, one of the 120 (the head's own on the head)
 	inline std::uint32_t PickGore(int a_weapon, std::uint32_t a_hint, bool a_head, float a_roll, float a_which)
 	{
 		return a_roll < 0.50f ? Pick(BitsOf(a_weapon, a_hint, false, 1.0f), 60, kModels, a_head, a_which) : 0u;
@@ -129,7 +129,7 @@ namespace PCS::Forms
 		default: return 0;
 		}
 	}
-	// a small spell: a fifth (a quarter for fire) of them, one of his; gore at its strongest, a strong one: his corrosion and magic
+	// a small spell: a fifth (a quarter for fire) of them, one of the 120; gore at its strongest, a strong one: its corrosion and magic
 	inline std::uint32_t PickSpell(int a_family, float a_score, int a_gore, float a_roll, float a_which)
 	{
 		const auto bits = SpellBits(a_family);
@@ -146,7 +146,7 @@ namespace PCS::Forms
 		return (a_family == Magic::kFire || a_family == Magic::kLava) && a_roll < 0.50f ? Pick(kContact, 50, 60, false, a_which) : 0u;
 	}
 
-	// the side of his square, in units of the skin
+	// the side of the model's square, in units of the skin
 	inline float SquareFor(std::uint32_t a_kind, const Rules::Size& a_was)
 	{
 		if (IsBruise(a_kind))

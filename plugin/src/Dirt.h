@@ -12,6 +12,10 @@
 
 namespace PCS::Dirt
 {
+	enum class State { kOff, kMay, kFull, kImmune };  // infections: off, may come, as many as the settings allow, full resistance
+	State Now();                                 // any thread
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
 	void Connect();                              // kDataLoaded: which of them is there
 	bool Here();                                 // at least one is
 	void Forget();                               // a new game, a load

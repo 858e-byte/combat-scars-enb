@@ -92,7 +92,7 @@ float2 PCS_Micro(float2 a_uv, float2 tx, float2 ty)
 	const float  raw = redF * (1.0 - brown), crust = redF * brown * saturate((0.40 - lum) * 8.0) * saturate((0.20 - PCS_Gloss) * 8.0);  // a crust is dark and dull; a bruise is light, a burn's redness shines
 	const float  acid = saturate((col.g - max(col.r, col.b)) / max(mx, 1e-3) * 8.0 - 0.4);  // a true green only
 	const float  purple = saturate((min(col.r, col.b) - col.g) / max(mx, 1e-3) * 4.0 - 0.4);  // a bruise: under the skin, smooth
-	const float  dark = saturate((0.24 - lum) * 10.0) * saturate((0.38 - sat) * 6.0) * (1.0 - acid) * (1.0 - purple);  // a char: dark and grey (16/12: a poison's grey is lighter)
+	const float  dark = saturate((0.24 - lum) * 10.0) * saturate((0.38 - sat) * 6.0) * (1.0 - acid) * (1.0 - purple);  // a char: dark and grey (a poison's grey is lighter)
 	const float  cold = saturate((col.b - col.r) * 5.0 + 0.5) * saturate((lum - 0.45) * 4.0);
 	const float  pale = saturate((lum - 0.42) * 4.0) * (1.0 - cold) * (1.0 - redF);
 	// the grain: two sizes of noise
@@ -181,7 +181,7 @@ void PCS_Relief(float3 mp, float2 uv, inout float4 baseColor, inout float4 norma
 				discard;
 #		if defined(DO_ALPHA_TEST)
 			// 0.9.18: a coat of fur shells (alpha-tested strands; an opaque body's texels are whole) opens along the cut, by the game's own
-			// alpha test: the wound under it shows (15/12: a bear's, a sabre cat's wounds only a dark line under the fur)
+			// alpha test: the wound under it shows (a bear's, a sabre cat's wounds only a dark line under the fur)
 			if (baseColor.a < 0.99)
 				baseColor.a *= 1.0 - 0.9 * smoothstep(0.25, 0.75, PCS_Tint.a);
 #		endif

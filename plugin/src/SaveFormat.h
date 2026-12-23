@@ -60,6 +60,16 @@ namespace PCS::SaveFormat
 	{
 		f(m.eased);
 	}
+	template <class F>
+	void Story(Skin::Mark& m, F&& f)  // 0.9.41: what made it
+	{
+		f(m.by);
+		f(m.with);
+		f(m.where);
+		f(m.when);
+		f(m.cause);
+		f(m.wrapped);
+	}
 	inline std::uint32_t SizeOfOne(int a_version)
 	{
 		Skin::Mark    m;
@@ -74,6 +84,8 @@ namespace PCS::SaveFormat
 			Care(m, add);
 		if (a_version >= 5)
 			Dressing(m, add);
+		if (a_version >= 6)
+			Story(m, add);
 		return n;
 	}
 
@@ -87,13 +99,14 @@ namespace PCS::SaveFormat
 		if (a_marks.size() > kMost)
 			a_marks.resize(kMost);
 		put(static_cast<std::uint32_t>(a_marks.size()));
-		put(SizeOfOne(5));
+		put(SizeOfOne(6));
 		for (auto& m : a_marks) {
 			Fields(m, [&](auto& x) { put(x); });
 			More(m, [&](auto& x) { put(x); });
 			Most(m, [&](auto& x) { put(x); });
 			Care(m, [&](auto& x) { put(x); });
 			Dressing(m, [&](auto& x) { put(x); });
+			Story(m, [&](auto& x) { put(x); });
 		}
 		return out;
 	}
@@ -132,6 +145,8 @@ namespace PCS::SaveFormat
 				Care(m, [&](auto& x) { take(x); });
 			if (size >= SizeOfOne(5))
 				Dressing(m, [&](auto& x) { take(x); });
+			if (size >= SizeOfOne(6))
+				Story(m, [&](auto& x) { take(x); });
 			at = start + size;
 			const float all[]{ m.w[0], m.w[1], m.w[2], m.span, m.turn[0], m.turn[1], m.half, m.wide, m.deep, m.age, m.seed, m.strength, m.born, m.rate, m.care, m.cared };
 			const bool  fine = std::all_of(std::begin(all), std::end(all), [](float x) { return std::isfinite(x); }) && Skin::Sane(m.at) && std::fabs(Skin::Len(m.way) - 1) < 0.05f &&
@@ -150,6 +165,11 @@ namespace PCS::SaveFormat
 			m.head = m.head ? 1 : 0;
 			m.eased = m.eased == 1 && m.rate > 1.01f ? 1 : 0;
 			m.fate = m.fate > 2 ? 0 : m.fate;
+			for (auto* text : { m.by.data(), m.with.data(), m.where.data() })
+				text[39] = 0;  // always ended
+			m.when.back() = 0;
+			m.cause &= Skin::Mark::kSilver | Skin::Mark::kWashed;
+			m.wrapped = std::isfinite(m.wrapped) ? m.wrapped : Skin::kNotTold;
 			out.push_back(m);
 		}
 		return out;

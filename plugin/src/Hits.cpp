@@ -28,7 +28,7 @@ namespace PCS::Hits
 		std::chrono::steady_clock::time_point g_spellWhen{};
 
 		// 0.9.4: an enchanted weapon's effect, or its poison, goes onto the wound its blow made, never elsewhere (0.9.0: a burn somewhere at
-		// random on the side struck). The effect comes before the blow or after it, some tens of ms apart (log of 13/12: 50 ms before):
+		// random on the side struck). The effect comes before the blow or after it, some tens of ms apart (a log: 50 ms before):
 		// each waits a little for the other. No wound (an armour, luck): no mark of the element either. Main thread only
 		using Clock = std::chrono::steady_clock;
 		constexpr auto kPair = std::chrono::milliseconds(600);
@@ -235,7 +235,7 @@ namespace PCS::Hits
 			RE::NiPoint3 swing, blade, hand;  // the attacker's weapon at that very moment: a frame later it has bounced off
 			const char*  how = "";
 			bool         power = false, crit = false, arrow = false, left = false;
-			float        damage = 0;  // Core Impact Framework's "percentDamage": points, by the log of 13/12 (45 told, 2% of the health lost)
+			float        damage = 0;  // Core Impact Framework's "percentDamage": points, by a log (45 told, 2% of the health lost)
 			const char*  source = "";
 		};
 
@@ -268,7 +268,7 @@ namespace PCS::Hits
 			// the game keeps no hit data for the player most of the time: Core Impact Framework's figure, else the weapon's own
 			float       points = a_t.damage;
 			const char* said = "CIF";
-			// 0.9.18: on others, Core Impact Framework's figure is far under what the blow took (log of 15/12, 21:57: a snow bear lost 27
+			// 0.9.18: on others, Core Impact Framework's figure is far under what the blow took (a log: a snow bear lost 27
 			// points, CIF said 5.0; a troll 50, CIF 9.8; a bandit chief 40 to 60, CIF 2 to 5): their wounds were all light and pale. The
 			// most of it, the game's own hit data (when it is this very blow's) and the health it really lost since its last blow
 			if (other) {
@@ -314,6 +314,8 @@ namespace PCS::Hits
 			s.blade = a_t.blade;
 			s.hand = a_t.hand;
 			s.measured = std::string_view(a_t.how) == "measured";
+			s.by = a_t.attacker;
+			s.with = a_t.weapon;
 			s.sure = touch != Magic::kNone;
 			const char* how = a_t.how;
 			if (Settings::Get().debugLog)
@@ -442,6 +444,8 @@ namespace PCS::Hits
 					return;
 				Scars::Spell s;
 				s.cast.family = a_family;
+				s.by = a_by;
+				s.with = a_what;
 				s.who = a_on == 0x14 ? 0 : a_on;
 				float force = 0.0f;
 				bool  borne = false;  // by a weapon: its enchantment, or a poison on it
